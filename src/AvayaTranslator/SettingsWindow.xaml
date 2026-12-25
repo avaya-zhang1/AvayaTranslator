@@ -27,9 +27,14 @@
                                 BorderThickness="1" CornerRadius="8" Padding="16,14" Margin="0,0,0,12">
                             <StackPanel>
                                 <Grid Margin="0,0,0,12">
-                                    <TextBlock x:Name="SectionAiTitle" FontSize="14" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="SectionAiTitle" Grid.Column="0" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"
+                                               TextWrapping="Wrap" Margin="0,0,12,0" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
                                         <Button x:Name="UseAvayaDefaultButton"
                                                 Style="{StaticResource GhostButtonStyle}"
                                                 Padding="8,3" Margin="0,0,4,0"
@@ -99,13 +104,17 @@
 
                                     <TextBlock x:Name="TimeoutLabel" Grid.Row="3" Grid.Column="0" VerticalAlignment="Center"
                                                Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,8,4" />
-                                    <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBox x:Name="TimeoutTextBox" Style="{StaticResource ModernTextBoxStyle}"
-                                                 Width="84" />
-                                        <TextBlock x:Name="ApiKeyHintText"
+                                    <Grid Grid.Row="3" Grid.Column="1" VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TimeoutTextBox" Grid.Column="0" Style="{StaticResource ModernTextBoxStyle}"
+                                                 Width="84" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ApiKeyHintText" Grid.Column="1"
                                                    FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
-                                                   VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="460" />
-                                    </StackPanel>
+                                                   VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" />
+                                    </Grid>
 
                                     <TextBlock x:Name="TestResultText"
                                                Grid.Row="4" Grid.Column="1"
@@ -123,16 +132,17 @@
                             <StackPanel>
                                 <TextBlock x:Name="SectionProxyTitle"
                                            FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,10" />
+                                           Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,10"
+                                           TextWrapping="Wrap" />
 
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                    <RadioButton x:Name="ProxyDirectRadio" GroupName="ProxyMode" Margin="0,0,20,0"
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <RadioButton x:Name="ProxyDirectRadio" GroupName="ProxyMode" Margin="0,0,20,4"
                                                  Checked="ProxyModeRadio_Changed" />
-                                    <RadioButton x:Name="ProxySystemRadio" GroupName="ProxyMode" Margin="0,0,20,0"
+                                    <RadioButton x:Name="ProxySystemRadio" GroupName="ProxyMode" Margin="0,0,20,4"
                                                  Checked="ProxyModeRadio_Changed" />
-                                    <RadioButton x:Name="ProxyCustomRadio" GroupName="ProxyMode"
+                                    <RadioButton x:Name="ProxyCustomRadio" GroupName="ProxyMode" Margin="0,0,0,4"
                                                  Checked="ProxyModeRadio_Changed" />
-                                </StackPanel>
+                                </WrapPanel>
 
                                 <Grid x:Name="CustomProxyPanel" Margin="0,4,0,0">
                                     <Grid.ColumnDefinitions>
@@ -189,7 +199,8 @@
                                 BorderThickness="1" CornerRadius="8" Padding="16,14">
                             <StackPanel>
                                 <TextBlock x:Name="SectionGeneralTitle" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,10" />
+                                           Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,10"
+                                           TextWrapping="Wrap" />
 
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
                                     <TextBlock x:Name="LanguageLabel" VerticalAlignment="Center" Width="120"
@@ -204,17 +215,18 @@
 
                                 <CheckBox x:Name="MinimizeToTrayCheckBox" Margin="0,0,0,10" />
 
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
-                                    <CheckBox x:Name="GlobalHotKeyCheckBox" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,8">
+                                    <CheckBox x:Name="GlobalHotKeyCheckBox" VerticalAlignment="Center" Margin="0,0,8,4" />
                                     <TextBox x:Name="HotKeyRecorderTextBox"
                                              Style="{StaticResource ModernTextBoxStyle}"
                                              Width="150"
+                                             Margin="0,0,8,4"
                                              IsReadOnly="True"
                                              PreviewKeyDown="HotKeyRecorderTextBox_PreviewKeyDown" />
                                     <TextBlock x:Name="HotKeyHintText"
                                                FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
-                                               VerticalAlignment="Center" Margin="8,0,0,0" />
-                                </StackPanel>
+                                               VerticalAlignment="Center" Margin="0,0,0,4" TextWrapping="Wrap" />
+                                </WrapPanel>
 
                                 <CheckBox x:Name="AutoClipboardCheckBox" Margin="0,0,0,10" />
                                 <CheckBox x:Name="AutoStartCheckBox" />
@@ -342,10 +354,14 @@
 
         <!-- Bottom Action Buttons -->
         <Grid Grid.Row="1" Margin="0,12,0,0">
-            <TextBlock x:Name="FooterPrivacyText"
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="FooterPrivacyText" Grid.Column="0"
                        FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
-                       VerticalAlignment="Center" />
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                       VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button x:Name="CancelDialogButton" Style="{StaticResource ActionButtonStyle}" Width="90" Margin="0,0,8,0"
                         Click="CancelButton_Click" />
                 <Button x:Name="SaveDialogButton" Style="{StaticResource PrimaryButtonStyle}" MinWidth="116"

@@ -170,11 +170,15 @@
 
         <!-- Bottom Actions -->
         <Grid Grid.Row="3">
-            <Button x:Name="OpenProxySettingsButton"
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="OpenProxySettingsButton" Grid.Column="0"
                     Style="{StaticResource GhostButtonStyle}"
                     HorizontalAlignment="Left"
                     Click="OpenProxySettingsButton_Click" />
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <Button x:Name="SkipButton"
                         Style="{StaticResource ActionButtonStyle}"
                         Margin="0,0,8,0"
