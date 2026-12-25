@@ -2,6 +2,8 @@ namespace AvayaTranslator.Core.Models;
 
 public sealed class TextAction
 {
+    public const string BuiltInOcrActionId = "__ocr-image__";
+
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
 
     public string Name { get; set; } = string.Empty;
@@ -35,7 +37,21 @@ public sealed class TextAction
                 => isEnglish ? "Translate to Chinese" : "翻译成中文",
             "summarize-zh" when trimmed is "内容总结" or "Summarize"
                 => isEnglish ? "Summarize" : "内容总结",
+            BuiltInOcrActionId
+                => isEnglish ? "Extract Image Text" : "识别图片文字",
             _ => trimmed
+        };
+    }
+
+    public static TextAction CreateImageOcrAction(bool isEnglish)
+    {
+        return new TextAction
+        {
+            Id = BuiltInOcrActionId,
+            Name = isEnglish ? "Extract Image Text" : "识别图片文字",
+            IsEnabled = true,
+            Prompt =
+                "You are an accurate OCR (Optical Character Recognition) assistant. Extract and transcribe ALL visible text from the user's image faithfully in its original language(s). Preserve the original structure, paragraphs, line breaks, lists, tables (as Markdown tables if appropriate), and code or identifiers accurately. Do NOT translate unless explicitly instructed by the user's accompanying text. Output ONLY the extracted text without any introductory phrases, explanations, or extra commentary. If the image contains no readable text, briefly state that no readable text was found."
         };
     }
 

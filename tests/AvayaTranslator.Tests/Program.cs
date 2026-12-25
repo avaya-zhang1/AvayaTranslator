@@ -5,10 +5,12 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using AvayaTranslator;
 using AvayaTranslator.Core.Models;
@@ -739,6 +741,156 @@ internal static class Program
                     mockTask.Wait(TimeSpan.FromSeconds(3));
                 }
 
+                // ImageAttachmentService: background MTA LoadFromFileAsync, oversized auto-resize (>2048px),
+                // decompression-bomb pixel limit check, corrupt & unsupported rejection
+                var smallPngPath = Path.Combine(tempDir, "sample.png");
+                var bigPngPath = Path.Combine(tempDir, "big_2400x1200.png");
+                var badPngPath = Path.Combine(tempDir, "corrupt.png");
+                var txtPath = Path.Combine(tempDir, "not_image.txt");
+                SaveTestPng(smallPngPath, 320, 180);
+                SaveTestPng(bigPngPath, 2400, 1200);
+                File.WriteAllText(badPngPath, "not-a-valid-png");
+                File.WriteAllText(txtPath, "plain text");
+
+                // Load on real background MTA thread (LoadFromFileAsync) and ensure frozen thumbnail works on WPF UI thread
+                var loadedSmall = ImageAttachmentService.LoadFromFileAsync(smallPngPath, isEnglish: true).GetAwaiter().GetResult();
+                AssertTrue(loadedSmall.Success && loadedSmall.Image is not null && loadedSmall.Thumbnail is not null,
+                    "Valid PNG should load cleanly on background thread: " + loadedSmall.ErrorMessage);
+                AssertTrue(loadedSmall.Thumbnail!.IsFrozen, "Thumbnail must be frozen for safe cross-thread UI binding");
+                AssertEqual("image/png", loadedSmall.Image!.MimeType);
+                AssertEqual(320, loadedSmall.Image.Width);
+                AssertEqual(180, loadedSmall.Image.Height);
+                // Ensure source file is not locked
+                File.Delete(smallPngPath);
+
+                var loadedBig = ImageAttachmentService.LoadFromFileAsync(bigPngPath, isEnglish: true).GetAwaiter().GetResult();
+                AssertTrue(loadedBig.Success && loadedBig.Image is not null && loadedBig.Thumbnail is not null,
+                    "Oversized PNG should load and resize on background MTA thread: " + loadedBig.ErrorMessage);
+                AssertEqual(2048, loadedBig.Image!.Width, "Longest side should resize down to 2048px");
+                AssertEqual(1024, loadedBig.Image.Height, "Aspect ratio should be preserved");
+
+                // Decompression-bomb pixel dimension guard
+                AssertTrue(ImageAttachmentService.ValidatePixelDimensions(12000, 9000, isEnglish: true) is not null,
+                    "108 MP image must be rejected before full decode");
+                AssertTrue(ImageAttachmentService.ValidatePixelDimensions(20000, 100, isEnglish: true) is not null,
+                    "Single side >16384px must be rejected");
+                AssertTrue(ImageAttachmentService.ValidatePixelDimensions(3840, 2160, isEnglish: true) is null,
+                    "Standard 4K screenshot must be accepted");
+
+                AssertTrue(!ImageAttachmentService.LoadFromFile(badPngPath, isEnglish: true).Success, "Corrupt PNG must fail cleanly");
+                AssertTrue(!ImageAttachmentService.LoadFromFile(txtPath, isEnglish: true).Success, "Unsupported .txt must fail cleanly");
+
+                // MainWindow Input Card layout at MinWidth=560 in English (no clipped buttons)
+                mainRoot.Measure(new Size(560, 480));
+                mainRoot.Arrange(new Rect(0, 0, 560, 480));
+                mainRoot.UpdateLayout();
+                var uploadBtn = (Button)mainWin.FindName("UploadImageButton");
+                var pasteImgBtn = (Button)mainWin.FindName("PasteImageButton");
+                var pasteTxtBtn = (Button)mainWin.FindName("PasteInputButton");
+                var clearBtn = (Button)mainWin.FindName("ClearInputButton");
+                AssertTrue(uploadBtn.ActualWidth > 60 && pasteImgBtn.ActualWidth > 60 && pasteTxtBtn.ActualWidth > 40 && clearBtn.ActualWidth > 40,
+                    $"Input header buttons must stay readable at MinWidth=560 (got {uploadBtn.ActualWidth:F0}/{pasteImgBtn.ActualWidth:F0}/{pasteTxtBtn.ActualWidth:F0}/{clearBtn.ActualWidth:F0})");
+
+                // MainWindow Image OCR -> Vision-Unsupported Banner -> Vision Success -> History & UseAsInput
+                var visionPort = GetFreePort();
+                using var visionServer = new HttpListener();
+                visionServer.Prefixes.Add($"http://127.0.0.1:{visionPort}/");
+                visionServer.Start();
+                var visionReqIndex = 0;
+                var capturedVisionBodies = new List<string>();
+                var visionTask = Task.Run(async () =>
+                {
+                    for (var i = 0; i < 2; i++)
+                    {
+                        var ctx = await visionServer.GetContextAsync();
+                        using var sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                        var reqBody = await sr.ReadToEndAsync();
+                        lock (capturedVisionBodies)
+                        {
+                            capturedVisionBodies.Add(reqBody);
+                        }
+
+                        if (Interlocked.Increment(ref visionReqIndex) == 1)
+                        {
+                            ctx.Response.StatusCode = 400;
+                            ctx.Response.ContentType = "application/json";
+                            var err = Encoding.UTF8.GetBytes("{\"error\":{\"message\":\"Model 'text-only-llm' does not support image input.\"}}");
+                            await ctx.Response.OutputStream.WriteAsync(err);
+                            ctx.Response.Close();
+                        }
+                        else
+                        {
+                            ctx.Response.ContentType = "text/event-stream; charset=utf-8";
+                            var ok = Encoding.UTF8.GetBytes("data: {\"choices\":[{\"delta\":{\"content\":\"Recognized Invoice #42\"}}]}\n\ndata: [DONE]\n\n");
+                            await ctx.Response.OutputStream.WriteAsync(ok);
+                            ctx.Response.Close();
+                        }
+                    }
+                });
+
+                try
+                {
+                    var visionSettings = new AppSettings
+                    {
+                        BaseUrl = $"http://127.0.0.1:{visionPort}/v1",
+                        ApiKey = "k",
+                        Model = "text-only-llm",
+                        ProxyMode = ProxyMode.Direct,
+                        UiLanguage = "en-US",
+                        HistoryMaxCount = 20,
+                        PersistHistory = false
+                    };
+                    var visionWin = new MainWindow(settingsSvc, histSvc, ai, updSvc, visionSettings, actions);
+                    visionWin.SetAttachedImage(loadedSmall.Image!, loadedSmall.Thumbnail);
+
+                    var attachBar = (Border)visionWin.FindName("ImageAttachmentBorder");
+                    var visionBanner = (Border)visionWin.FindName("VisionWarningBanner");
+                    var visionDetail = (TextBlock)visionWin.FindName("VisionWarningDetailText");
+                    AssertEqual(Visibility.Visible, attachBar.Visibility, "ImageAttachmentBorder must show when image is attached");
+
+                    var runMethod = typeof(MainWindow).GetMethod("RunActionAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                    var ocrAction = TextAction.CreateImageOcrAction(isEnglish: true);
+
+                    // 1st call: model does not support vision -> shows VisionWarningBanner with model name
+                    var failTask = (Task)runMethod.Invoke(visionWin, [ocrAction])!;
+                    while (!failTask.IsCompleted) { PumpDispatcher(); Thread.Sleep(15); }
+                    failTask.GetAwaiter().GetResult();
+
+                    AssertEqual(Visibility.Visible, visionBanner.Visibility, "VisionWarningBanner must appear when model rejects image input");
+                    AssertTrue(visionDetail.Text.Contains("text-only-llm", StringComparison.Ordinal),
+                        "VisionWarningBanner must name the current model: " + visionDetail.Text);
+
+                    // 2nd call: vision-capable model succeeds -> banner hides, text recognized, history stores lightweight tag (no base64)
+                    var okTask = (Task)runMethod.Invoke(visionWin, [ocrAction])!;
+                    while (!okTask.IsCompleted) { PumpDispatcher(); Thread.Sleep(15); }
+                    okTask.GetAwaiter().GetResult();
+
+                    AssertEqual(2, capturedVisionBodies.Count, "Mock server should have received both multimodal requests");
+                    AssertTrue(capturedVisionBodies.All(b => b.Contains("\"image_url\"", StringComparison.Ordinal)),
+                        "All multimodal requests must include image_url");
+                    AssertEqual(Visibility.Collapsed, visionBanner.Visibility, "VisionWarningBanner must hide on successful OCR");
+                    AssertEqual("Recognized Invoice #42", ((TextBox)visionWin.FindName("PlainOutputTextBox")).Text);
+                    var latestHist = histSvc.GetAll()[0];
+                    AssertTrue(latestHist.InputText.Contains("[Image: sample.png]", StringComparison.Ordinal),
+                        "History should store lightweight image label, got: " + latestHist.InputText);
+                    AssertTrue(!latestHist.InputText.Contains("data:image/", StringComparison.Ordinal),
+                        "History must never store base64 image data");
+
+                    // UseAsInput moves recognized text into InputTextBox and clears attached image
+                    var useAsInputMethod = typeof(MainWindow).GetMethod("UseAsInputButton_Click", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                    useAsInputMethod.Invoke(visionWin, [visionWin.FindName("UseAsInputButton"), new RoutedEventArgs()]);
+                    AssertEqual(Visibility.Collapsed, attachBar.Visibility, "UseAsInput must clear attached image");
+                    AssertEqual("Recognized Invoice #42", ((TextBox)visionWin.FindName("InputTextBox")).Text);
+
+                    visionWin.PrepareForExit();
+                    visionWin.Close();
+                }
+                finally
+                {
+                    visionServer.Stop();
+                    visionTask.Wait(TimeSpan.FromSeconds(3));
+                }
+
                 mainWin.PrepareForExit();
                 mainWin.Close();
                 histSvc.Dispose();
@@ -1062,8 +1214,172 @@ internal static class Program
             }
         });
 
+        // 14. Multimodal Image Messages, Vision OCR & Unsupported Model Detection
+        await RunTest("Multimodal Image Messages, Vision OCR & Unsupported Model Detection", async () =>
+        {
+            var fakeImg = new ImageInput([0x89, 0x50, 0x4E, 0x47], "image/png", "shot.png", 100, 50);
+            var ocrAction = TextAction.CreateImageOcrAction(isEnglish: false);
+            var msgs = OpenAiCompatibleClient.BuildMultimodalMessages(ocrAction, string.Empty, fakeImg);
+            AssertEqual(2, msgs.Count, "Standard OCR should produce system + user messages");
+            var serialized = JsonSerializer.Serialize(msgs);
+            AssertTrue(serialized.Contains("\"type\":\"image_url\"", StringComparison.Ordinal), "Must emit OpenAI image_url part");
+            AssertTrue(serialized.Contains("data:image/png;base64,", StringComparison.Ordinal), "Must emit PNG data URL");
+
+            var templatedAction = new TextAction { Name = "Custom", Prompt = "Extract {{text}} from image" };
+            var templatedMsgs = OpenAiCompatibleClient.BuildMultimodalMessages(templatedAction, "invoice total", fakeImg);
+            AssertEqual(1, templatedMsgs.Count);
+            var templatedJson = JsonSerializer.Serialize(templatedMsgs);
+            AssertTrue(templatedJson.Contains("Extract invoice total from image", StringComparison.Ordinal), "Templated text should be merged");
+            AssertTrue(templatedJson.Contains("\"image_url\"", StringComparison.Ordinal), "Templated message should contain image_url");
+
+            // Positive vision-unsupported patterns across major providers
+            AssertTrue(OpenAiCompatibleClient.IsVisionUnsupportedError(HttpStatusCode.BadRequest, "Invalid content type. image_url is only supported by certain models."), "OpenAI image_url");
+            AssertTrue(OpenAiCompatibleClient.IsVisionUnsupportedError(HttpStatusCode.BadRequest, "Invalid type for 'messages[1].content': expected a string, but got an array instead."), "OpenAI expected string");
+            AssertTrue(OpenAiCompatibleClient.IsVisionUnsupportedError(HttpStatusCode.UnprocessableEntity, "Failed to deserialize: data did not match any variant of untagged enum ChatCompletionRequestContent"), "DeepSeek serde");
+            AssertTrue(OpenAiCompatibleClient.IsVisionUnsupportedError(HttpStatusCode.BadRequest, "litellm.BadRequestError: deepseek-chat does not support vision"), "LiteLLM vision");
+            AssertTrue(OpenAiCompatibleClient.IsVisionUnsupportedError(HttpStatusCode.BadRequest, "missing mmproj file for model"), "Ollama mmproj");
+            AssertTrue(OpenAiCompatibleClient.IsVisionUnsupportedError(HttpStatusCode.BadRequest, "该模型不支持图片输入"), "Chinese vision error");
+            AssertTrue(OpenAiCompatibleClient.IsVisionUnsupportedError(HttpStatusCode.UnsupportedMediaType, string.Empty), "HTTP 415");
+            AssertTrue(OpenAiCompatibleClient.IsVisionUnsupportedError(null, "No endpoints found that support image input"), "SSE OpenRouter error");
+
+            // Negative checks: auth, rate-limit, payload-too-large, vision-model transient image_url errors, and unrelated 400 errors must NOT be misclassified
+            AssertTrue(!OpenAiCompatibleClient.IsVisionUnsupportedError(HttpStatusCode.Unauthorized, "image_url auth error"), "401 must not match");
+            AssertTrue(!OpenAiCompatibleClient.IsVisionUnsupportedError(HttpStatusCode.TooManyRequests, "rate limit exceeded"), "429 must not match");
+            AssertTrue(!OpenAiCompatibleClient.IsVisionUnsupportedError(HttpStatusCode.RequestEntityTooLarge, "payload too large"), "413 must not match");
+            AssertTrue(!OpenAiCompatibleClient.IsVisionUnsupportedError(HttpStatusCode.BadRequest, "This model's maximum context length is 8192 tokens."), "Context length 400 must not match");
+            AssertTrue(!OpenAiCompatibleClient.IsVisionUnsupportedError(HttpStatusCode.BadRequest, "Invalid image_url: failed to download image after timeout"), "Vision model download error must not match");
+            AssertTrue(!OpenAiCompatibleClient.IsVisionUnsupportedError(HttpStatusCode.BadRequest, "image_url dimensions exceed maximum allowed size"), "Vision model dimension error must not match");
+
+            // Mock server end-to-end tests: HTTP 400 vision error, SSE error frame, content_filter empty 200, plain empty 200, and HTTP 413
+            var port = GetFreePort();
+            using var server = new HttpListener();
+            server.Prefixes.Add($"http://127.0.0.1:{port}/");
+            server.Start();
+            var mode = "http400";
+            using var cts = new CancellationTokenSource();
+
+            var srvTask = Task.Run(async () =>
+            {
+                while (!cts.IsCancellationRequested)
+                {
+                    HttpListenerContext ctx;
+                    try { ctx = await server.GetContextAsync(); }
+                    catch { break; }
+
+                    if (mode == "http400")
+                    {
+                        ctx.Response.StatusCode = 400;
+                        ctx.Response.ContentType = "application/json";
+                        var b = Encoding.UTF8.GetBytes("{\"error\":{\"message\":\"unknown variant `image_url`, expected `text`\"}}");
+                        await ctx.Response.OutputStream.WriteAsync(b);
+                    }
+                    else if (mode == "sse_err")
+                    {
+                        ctx.Response.ContentType = "text/event-stream; charset=utf-8";
+                        var b = Encoding.UTF8.GetBytes("data: {\"error\":{\"message\":\"Model does not support multimodal input\"}}\n\n");
+                        await ctx.Response.OutputStream.WriteAsync(b);
+                    }
+                    else if (mode == "content_filter")
+                    {
+                        ctx.Response.ContentType = "text/event-stream; charset=utf-8";
+                        var b = Encoding.UTF8.GetBytes("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\ndata: [DONE]\n\n");
+                        await ctx.Response.OutputStream.WriteAsync(b);
+                    }
+                    else if (mode == "empty200")
+                    {
+                        ctx.Response.ContentType = "text/event-stream; charset=utf-8";
+                        var b = Encoding.UTF8.GetBytes("data: {\"choices\":[{\"delta\":{}}]}\n\ndata: [DONE]\n\n");
+                        await ctx.Response.OutputStream.WriteAsync(b);
+                    }
+                    else if (mode == "http413")
+                    {
+                        ctx.Response.StatusCode = 413;
+                        ctx.Response.ContentType = "application/json";
+                        var b = Encoding.UTF8.GetBytes("{\"error\":{\"message\":\"Request Entity Too Large\"}}");
+                        await ctx.Response.OutputStream.WriteAsync(b);
+                    }
+
+                    ctx.Response.Close();
+                }
+            });
+
+            try
+            {
+                using var client = new OpenAiCompatibleClient();
+                var s = new AppSettings
+                {
+                    BaseUrl = $"http://127.0.0.1:{port}/v1",
+                    ApiKey = "k",
+                    Model = "deepseek-chat",
+                    ProxyMode = ProxyMode.Direct,
+                    UiLanguage = "zh-CN"
+                };
+
+                // 1) HTTP 400 vision unsupported
+                mode = "http400";
+                OpenAiClientException? ex1 = null;
+                try { await client.StreamActionAsync(s, ocrAction, string.Empty, fakeImg, _ => { }, CancellationToken.None); }
+                catch (OpenAiClientException ex) { ex1 = ex; }
+                AssertTrue(ex1 is { IsVisionUnsupported: true }, "HTTP 400 image_url error must set IsVisionUnsupported=true");
+                AssertTrue(ex1!.Message.Contains("deepseek-chat", StringComparison.Ordinal), "Error should name current model");
+
+                // 2) SSE mid-stream vision unsupported
+                mode = "sse_err";
+                OpenAiClientException? ex2 = null;
+                try { await client.StreamActionAsync(s, ocrAction, string.Empty, fakeImg, _ => { }, CancellationToken.None); }
+                catch (OpenAiClientException ex) { ex2 = ex; }
+                AssertTrue(ex2 is { IsVisionUnsupported: true }, "SSE multimodal error must set IsVisionUnsupported=true");
+
+                // 3) HTTP 200 content_filter empty response -> NOT misclassified as vision-unsupported
+                mode = "content_filter";
+                OpenAiClientException? exFilter = null;
+                try { await client.StreamActionAsync(s, ocrAction, string.Empty, fakeImg, _ => { }, CancellationToken.None); }
+                catch (OpenAiClientException ex) { exFilter = ex; }
+                AssertTrue(exFilter is { IsVisionUnsupported: false }, "content_filter empty response must NOT set IsVisionUnsupported=true");
+                AssertTrue(exFilter!.Message.Contains("content_filter", StringComparison.Ordinal), "Error should mention content_filter");
+
+                // 4) HTTP 200 plain empty response -> NOT falsely flagged as vision-unsupported
+                mode = "empty200";
+                OpenAiClientException? ex3 = null;
+                try { await client.StreamActionAsync(s, ocrAction, string.Empty, fakeImg, _ => { }, CancellationToken.None); }
+                catch (OpenAiClientException ex) { ex3 = ex; }
+                AssertTrue(ex3 is { IsVisionUnsupported: false }, "Plain empty HTTP 200 must NOT misclassify as vision-unsupported");
+
+                // 5) HTTP 413 payload too large -> not misclassified as vision unsupported
+                mode = "http413";
+                OpenAiClientException? ex4 = null;
+                try { await client.StreamActionAsync(s, ocrAction, string.Empty, fakeImg, _ => { }, CancellationToken.None); }
+                catch (OpenAiClientException ex) { ex4 = ex; }
+                AssertTrue(ex4 is { IsVisionUnsupported: false }, "HTTP 413 must NOT be misclassified as vision-unsupported");
+                AssertTrue(ex4!.Message.Contains("413", StringComparison.Ordinal), "HTTP 413 error should mention 413");
+            }
+            finally
+            {
+                cts.Cancel();
+                server.Stop();
+                await srvTask;
+            }
+        });
+
         Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
         return failed == 0 ? 0 : 1;
+    }
+
+    private static void SaveTestPng(string path, int width, int height)
+    {
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, width, height));
+            dc.DrawRectangle(Brushes.DarkRed, null, new Rect(10, 10, Math.Max(10, width - 20), Math.Max(10, height - 20)));
+        }
+
+        var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(visual);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(rtb));
+        using var fs = File.Create(path);
+        enc.Save(fs);
     }
 
     private static void PumpDispatcher()

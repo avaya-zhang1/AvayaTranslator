@@ -1,15 +1,18 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Reflection;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using AvayaTranslator.Core.Models;
 using AvayaTranslator.Core.Services;
 using AvayaTranslator.Services;
+using Microsoft.Win32;
 
 namespace AvayaTranslator;
 
@@ -63,6 +66,9 @@ public partial class MainWindow : Window
     private bool _suppressHistorySelection;
     private bool _themeRenderPending;
     private HistoryEntry? _reclickCandidateEntry;
+    private ImageInput? _attachedImage;
+    private BitmapSource? _attachedImageThumb;
+    private int _imageLoadGeneration;
 
     public event EventHandler<TrayBalloonArgs>? TrayBalloonRequested;
 
@@ -235,7 +241,7 @@ public partial class MainWindow : Window
 
         if (readClipboard)
         {
-            TryPopulateFromClipboard();
+            TryPopulateFromClipboard(isAutoHotKey: true);
         }
 
         InputTextBox.Focus();
@@ -514,12 +520,24 @@ public partial class MainWindow : Window
 
         InputTitleText.Text = L.Get("Main.InputTitle");
         InputCharCountText.Text = L.Format("Main.CharCount", InputTextBox.Text.Length);
+        UploadImageLabel.Text = L.Get("Main.UploadImage");
+        UploadImageButton.ToolTip = L.Get("Main.UploadImageTip");
+        PasteImageLabel.Text = L.Get("Main.PasteImage");
+        PasteImageButton.ToolTip = L.Get("Main.PasteImageTip");
         PasteInputLabel.Text = L.Get("Main.Paste");
+        PasteInputButton.ToolTip = L.Get("Main.PasteTip");
         ClearInputLabel.Text = L.Get("Main.Clear");
-        InputPlaceholderText.Text = L.Get("Main.InputPlaceholder");
+        UpdateInputPlaceholderText();
+        ExtractImageTextLabel.Text = L.Get("Main.ExtractImageText");
+        ExtractImageTextButton.ToolTip = L.Get("Main.ExtractImageTextTip");
+        RemoveImageButton.ToolTip = L.Get("Main.RemoveImageTip");
+        RefreshAttachedImageUi();
         CancelButton.Content = L.Get("Main.Stop");
 
         UpdateOutputTitleText();
+        VisionWarningTitleText.Text = L.Get("Main.VisionUnsupportedTitle");
+        SwitchModelButton.Content = L.Get("Main.VisionUnsupportedSwitchModel");
+        DismissVisionWarningButton.ToolTip = L.Get("Main.VisionUnsupportedDismissTip");
         MarkdownToggleButton.Content = L.Get("Main.MarkdownToggle");
         MarkdownToggleButton.ToolTip = L.Get("Main.MarkdownTip");
         UseAsInputLabel.Text = L.Get("Main.UseAsInput");
@@ -638,6 +656,16 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void ExtractImageTextButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_attachedImage is null || _isStreaming)
+        {
+            return;
+        }
+
+        await RunActionAsync(TextAction.CreateImageOcrAction(L.IsEnglish));
+    }
+
     private async Task RunActionAsync(TextAction action)
     {
         if (_isStreaming)
@@ -653,7 +681,8 @@ public partial class MainWindow : Window
         }
 
         var inputText = InputTextBox.Text;
-        if (string.IsNullOrWhiteSpace(inputText))
+        var attachedImage = _attachedImage;
+        if (string.IsNullOrWhiteSpace(inputText) && attachedImage is null)
         {
             SetStatus(L.Get("Main.NeedInput"), isError: true);
             InputTextBox.Focus();
@@ -667,7 +696,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_settings.LastActionId != action.Id)
+        if (action.Id != TextAction.BuiltInOcrActionId && _settings.LastActionId != action.Id)
         {
             _settings.LastActionId = action.Id;
             try
@@ -684,6 +713,7 @@ public partial class MainWindow : Window
         _activeCts = new CancellationTokenSource();
         var ct = _activeCts.Token;
 
+        HideVisionWarning();
         _answerBuilder.Clear();
         _reasoningBuilder.Clear();
         _outputDirty = false;
@@ -706,6 +736,7 @@ public partial class MainWindow : Window
                 _settings,
                 action,
                 inputText,
+                attachedImage,
                 chunk =>
                 {
                     lock (_answerBuilder)
@@ -729,7 +760,7 @@ public partial class MainWindow : Window
             _renderTimer.Stop();
             FlushOutputToUi();
 
-            // 记录最近 N 次成功操作（N 上限 20）
+            // 记录最近 N 次成功操作（N 上限 20）；图片不落盘仅记录轻量标记
             string finalAnswer;
             string finalReasoning;
             lock (_answerBuilder)
@@ -737,6 +768,8 @@ public partial class MainWindow : Window
                 finalAnswer = _answerBuilder.ToString();
                 finalReasoning = _reasoningBuilder.ToString();
             }
+
+            var historyInputText = BuildHistoryInputSummary(inputText, attachedImage);
 
             var historySaveResult = new HistoryOperationResult(true);
             if (!string.IsNullOrWhiteSpace(finalAnswer) && _settings.HistoryMaxCount > 0)
@@ -748,7 +781,7 @@ public partial class MainWindow : Window
                         ActionId = action.Id,
                         ActionName = displayName,
                         Model = _settings.Model,
-                        InputText = inputText,
+                        InputText = historyInputText,
                         OutputText = finalAnswer,
                         ReasoningText = finalReasoning,
                         ElapsedSeconds = sw.Elapsed.TotalSeconds
@@ -780,7 +813,15 @@ public partial class MainWindow : Window
         {
             _renderTimer.Stop();
             FlushOutputToUi();
-            SetStreamingState(false, ex.Message, isError: true);
+            if (ex.IsVisionUnsupported)
+            {
+                ShowVisionWarning(ex.Message);
+                SetStreamingState(false, L.Get("Main.VisionUnsupportedStatus"), isError: true);
+            }
+            else
+            {
+                SetStreamingState(false, ex.Message, isError: true);
+            }
         }
         catch (Exception ex)
         {
@@ -788,6 +829,40 @@ public partial class MainWindow : Window
             FlushOutputToUi();
             SetStreamingState(false, L.Format("Main.Failed", ex.Message), isError: true);
         }
+    }
+
+    private static string BuildHistoryInputSummary(string inputText, ImageInput? attachedImage)
+    {
+        if (attachedImage is null)
+        {
+            return inputText;
+        }
+
+        var tag = $"[{L.Get("Main.HistoryImageTag")}: {attachedImage.DisplayName}]";
+        return string.IsNullOrWhiteSpace(inputText) ? tag : $"{tag}\n{inputText}";
+    }
+
+    private void ShowVisionWarning(string detailMessage)
+    {
+        VisionWarningTitleText.Text = L.Get("Main.VisionUnsupportedTitle");
+        VisionWarningDetailText.Text = detailMessage;
+        VisionWarningBanner.Visibility = Visibility.Visible;
+    }
+
+    private void HideVisionWarning()
+    {
+        VisionWarningBanner.Visibility = Visibility.Collapsed;
+        VisionWarningDetailText.Text = string.Empty;
+    }
+
+    private void SwitchModelButton_Click(object sender, RoutedEventArgs e)
+    {
+        OpenSettingsDialog(initialSectionIndex: 0);
+    }
+
+    private void DismissVisionWarningButton_Click(object sender, RoutedEventArgs e)
+    {
+        HideVisionWarning();
     }
 
     private void FlushOutputToUi()
@@ -825,6 +900,12 @@ public partial class MainWindow : Window
     {
         _isStreaming = streaming;
         CancelButton.Visibility = streaming ? Visibility.Visible : Visibility.Collapsed;
+        UploadImageButton.IsEnabled = !streaming;
+        PasteImageButton.IsEnabled = !streaming;
+        PasteInputButton.IsEnabled = !streaming;
+        ClearInputButton.IsEnabled = !streaming;
+        ExtractImageTextButton.IsEnabled = !streaming && _attachedImage is not null;
+        RemoveImageButton.IsEnabled = !streaming;
         SetStatus(status, isError, isBusy: streaming);
         RebuildActionButtons();
     }
@@ -1034,6 +1115,8 @@ public partial class MainWindow : Window
 
     private void RestoreHistoryEntry(HistoryEntry entry)
     {
+        ClearAttachedImage();
+        HideVisionWarning();
         InputTextBox.Text = entry.InputText;
         InputTextBox.CaretIndex = InputTextBox.Text.Length;
 
@@ -1199,20 +1282,234 @@ public partial class MainWindow : Window
         InputPlaceholderText.Visibility = len == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void UpdateInputPlaceholderText()
+    {
+        InputPlaceholderText.Text = _attachedImage is not null
+            ? L.Get("Main.InputPlaceholderWithImage")
+            : L.Get("Main.InputPlaceholder");
+        InputPlaceholderText.Visibility = InputTextBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    internal void SetAttachedImage(ImageInput image, BitmapSource? thumbnail)
+    {
+        _imageLoadGeneration++;
+        _attachedImage = image;
+        _attachedImageThumb = thumbnail;
+        HideVisionWarning();
+        RefreshAttachedImageUi();
+        UpdateInputPlaceholderText();
+    }
+
+    internal void ClearAttachedImage()
+    {
+        _imageLoadGeneration++;
+        if (_attachedImage is null && _attachedImageThumb is null)
+        {
+            return;
+        }
+
+        _attachedImage = null;
+        _attachedImageThumb = null;
+        AttachedImageThumb.Source = null;
+        HideVisionWarning();
+        RefreshAttachedImageUi();
+        UpdateInputPlaceholderText();
+    }
+
+    private void RefreshAttachedImageUi()
+    {
+        if (_attachedImage is null)
+        {
+            ImageAttachmentBorder.Visibility = Visibility.Collapsed;
+            AttachedImageThumb.Source = null;
+            AttachedImageNameText.Text = string.Empty;
+            AttachedImageMetaText.Text = string.Empty;
+            ExtractImageTextButton.IsEnabled = false;
+            return;
+        }
+
+        AttachedImageThumb.Source = _attachedImageThumb;
+        AttachedImageNameText.Text = _attachedImage.DisplayName;
+        AttachedImageMetaText.Text = L.Format(
+            "Main.ImageMetaFormat",
+            _attachedImage.Width,
+            _attachedImage.Height,
+            ImageAttachmentService.FormatFileSize(_attachedImage.ByteLength));
+        ExtractImageTextButton.IsEnabled = !_isStreaming;
+        RemoveImageButton.IsEnabled = !_isStreaming;
+        ImageAttachmentBorder.Visibility = Visibility.Visible;
+    }
+
+    private async void UploadImageButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isStreaming)
+        {
+            return;
+        }
+
+        var dlg = new OpenFileDialog
+        {
+            Title = L.Get("Main.ImageFileDialogTitle"),
+            Filter = L.Get("Main.ImageFileDialogFilter"),
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        if (dlg.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        await LoadAndAttachImageFileAsync(dlg.FileName);
+    }
+
+    private async Task LoadAndAttachImageFileAsync(string filePath)
+    {
+        var gen = ++_imageLoadGeneration;
+        SetStatus(L.Get("Main.ProcessingImage"), isBusy: true);
+        var result = await ImageAttachmentService.LoadFromFileAsync(filePath, L.IsEnglish);
+        ApplyImageLoadResult(result, gen, reportError: true);
+    }
+
+    private void ApplyImageLoadResult(ImageLoadResult result, int generation, bool reportError)
+    {
+        if (_isExiting || _isStreaming || generation != _imageLoadGeneration)
+        {
+            return;
+        }
+
+        if (!result.Success || result.Image is null)
+        {
+            if (reportError)
+            {
+                SetStatus(result.ErrorMessage ?? L.Get("Main.Failed"), isError: true);
+            }
+
+            return;
+        }
+
+        SetAttachedImage(result.Image, result.Thumbnail);
+        SetStatus(L.Format(
+            "Main.ImageAttachedStatus",
+            result.Image.DisplayName,
+            result.Image.Width,
+            result.Image.Height,
+            ImageAttachmentService.FormatFileSize(result.Image.ByteLength)));
+    }
+
+    private void RemoveImageButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isStreaming)
+        {
+            return;
+        }
+
+        ClearAttachedImage();
+        SetStatus(L.Get("Main.Ready"));
+        InputTextBox.Focus();
+    }
+
+    private void InputCard_PreviewDragOver(object sender, DragEventArgs e)
+    {
+        if (!_isStreaming && TryGetDroppedImageFile(e.Data, out _))
+        {
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+        }
+    }
+
+    private async void InputCard_PreviewDrop(object sender, DragEventArgs e)
+    {
+        if (!_isStreaming && TryGetDroppedImageFile(e.Data, out var filePath) && filePath is not null)
+        {
+            e.Handled = true;
+            await LoadAndAttachImageFileAsync(filePath);
+        }
+    }
+
+    private static bool TryGetDroppedImageFile(IDataObject data, out string? filePath)
+    {
+        filePath = null;
+        if (!data.GetDataPresent(DataFormats.FileDrop))
+        {
+            return false;
+        }
+
+        if (data.GetData(DataFormats.FileDrop) is string[] files)
+        {
+            foreach (var f in files)
+            {
+                if (ImageAttachmentService.IsSupportedImageFile(f) && File.Exists(f))
+                {
+                    filePath = f;
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private async void PasteImageButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isStreaming)
+        {
+            return;
+        }
+
+        await TryAttachImageFromClipboardAsync(reportError: true, includeFileDrop: true);
+    }
+
     private void PasteInputButton_Click(object sender, RoutedEventArgs e)
     {
-        TryPopulateFromClipboard();
+        if (_isStreaming)
+        {
+            return;
+        }
+
+        TryPopulateFromClipboard(isAutoHotKey: false);
         InputTextBox.Focus();
     }
 
     private void ClearInputButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_isStreaming)
+        {
+            return;
+        }
+
         InputTextBox.Clear();
+        ClearAttachedImage();
         InputTextBox.Focus();
     }
 
-    private void TryPopulateFromClipboard()
+    private async Task TryAttachImageFromClipboardAsync(bool reportError, bool includeFileDrop)
     {
+        var gen = ++_imageLoadGeneration;
+        SetStatus(L.Get("Main.ProcessingImage"), isBusy: true);
+        var result = await ImageAttachmentService.TryLoadFromClipboardAsync(L.IsEnglish, includeFileDrop);
+        ApplyImageLoadResult(result, gen, reportError);
+    }
+
+    private static bool HasNonWhitespaceClipboardText()
+    {
+        try
+        {
+            return Clipboard.ContainsText() && !string.IsNullOrWhiteSpace(Clipboard.GetText());
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void TryPopulateFromClipboard(bool isAutoHotKey = false)
+    {
+        if (_isStreaming)
+        {
+            return;
+        }
+
         try
         {
             if (Clipboard.ContainsText())
@@ -1222,7 +1519,21 @@ public partial class MainWindow : Window
                 {
                     InputTextBox.Text = clip;
                     InputTextBox.CaretIndex = clip.Length;
+                    return;
                 }
+            }
+
+            if (isAutoHotKey)
+            {
+                // 全局热键自动读取时，仅在当前无图片且剪贴板为直接截图位图时附带图片，不覆写已有图片，也不误抓资源管理器复制的文件
+                if (_attachedImage is null && ImageAttachmentService.HasDirectClipboardImage())
+                {
+                    _ = TryAttachImageFromClipboardAsync(reportError: false, includeFileDrop: false);
+                }
+            }
+            else if (ImageAttachmentService.HasClipboardImage())
+            {
+                _ = TryAttachImageFromClipboardAsync(reportError: true, includeFileDrop: true);
             }
         }
         catch
@@ -1271,6 +1582,8 @@ public partial class MainWindow : Window
             return;
         }
 
+        ClearAttachedImage();
+        HideVisionWarning();
         InputTextBox.Text = text;
         InputTextBox.CaretIndex = text.Length;
         InputTextBox.Focus();
@@ -1350,6 +1663,7 @@ public partial class MainWindow : Window
             ApplyLocalization();
             ApplySettingsToUi();
             RebuildActionButtons();
+            HideVisionWarning();
             SetStatus(L.Get("Main.SettingsSaved"));
 
             _ = ApplyHistoryRetentionAfterSettingsSaveAsync(_settings.HistoryMaxCount, _settings.PersistHistory);
@@ -1380,7 +1694,18 @@ public partial class MainWindow : Window
 
     private async void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
+        if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            if (!_isStreaming &&
+                !ReferenceEquals(Keyboard.FocusedElement, HistorySearchTextBox) &&
+                !HasNonWhitespaceClipboardText() &&
+                ImageAttachmentService.HasClipboardImage())
+            {
+                e.Handled = true;
+                await TryAttachImageFromClipboardAsync(reportError: true, includeFileDrop: true);
+            }
+        }
+        else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
         {
             e.Handled = true;
             var enabled = _actions.Where(a => a.IsEnabled && !string.IsNullOrWhiteSpace(a.Name)).ToList();

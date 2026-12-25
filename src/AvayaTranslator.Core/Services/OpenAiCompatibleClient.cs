@@ -11,7 +11,15 @@ public readonly record struct StreamChunk(string AnswerDelta, string ReasoningDe
 
 public sealed record ConnectionTestResult(bool Success, string Message, List<string> Models);
 
-public sealed class OpenAiClientException(string message, Exception? inner = null) : Exception(message, inner);
+public sealed class OpenAiClientException(
+    string message,
+    Exception? inner = null,
+    bool isVisionUnsupported = false,
+    string? rawDetail = null) : Exception(message, inner)
+{
+    public bool IsVisionUnsupported { get; } = isVisionUnsupported;
+    public string? RawDetail { get; } = rawDetail;
+}
 
 public sealed class OpenAiCompatibleClient : IDisposable
 {
@@ -114,18 +122,105 @@ public sealed class OpenAiCompatibleClient : IDisposable
         return messages;
     }
 
-    public async Task StreamActionAsync(
+    public static List<Dictionary<string, object>> BuildMultimodalMessages(TextAction action, string inputText, ImageInput? image)
+    {
+        if (image is null)
+        {
+            return BuildMessages(action, inputText)
+                .Select(m => m.ToDictionary(kv => kv.Key, kv => (object)kv.Value))
+                .ToList();
+        }
+
+        var prompt = (action.Prompt ?? string.Empty).Trim();
+        var messages = new List<Dictionary<string, object>>();
+
+        var imagePart = new Dictionary<string, object>
+        {
+            ["type"] = "image_url",
+            ["image_url"] = new Dictionary<string, string>
+            {
+                ["url"] = image.ToDataUrl()
+            }
+        };
+
+        if (prompt.Contains("{{text}}", StringComparison.OrdinalIgnoreCase))
+        {
+            var merged = ReplaceCaseInsensitive(prompt, "{{text}}", inputText ?? string.Empty).Trim();
+            var parts = new List<object>();
+            if (!string.IsNullOrWhiteSpace(merged))
+            {
+                parts.Add(new Dictionary<string, object>
+                {
+                    ["type"] = "text",
+                    ["text"] = merged
+                });
+            }
+
+            parts.Add(imagePart);
+            messages.Add(new Dictionary<string, object>
+            {
+                ["role"] = "user",
+                ["content"] = parts
+            });
+            return messages;
+        }
+
+        if (!string.IsNullOrWhiteSpace(prompt))
+        {
+            messages.Add(new Dictionary<string, object>
+            {
+                ["role"] = "system",
+                ["content"] = prompt
+            });
+        }
+
+        var userText = string.IsNullOrWhiteSpace(inputText)
+            ? (action.Id == TextAction.BuiltInOcrActionId
+                ? "Please extract and transcribe all visible text from this image."
+                : "Please process the attached image according to the system instructions.")
+            : inputText;
+
+        messages.Add(new Dictionary<string, object>
+        {
+            ["role"] = "user",
+            ["content"] = new List<object>
+            {
+                new Dictionary<string, object>
+                {
+                    ["type"] = "text",
+                    ["text"] = userText
+                },
+                imagePart
+            }
+        });
+
+        return messages;
+    }
+
+    public Task StreamActionAsync(
         AppSettings settings,
         TextAction action,
         string inputText,
         Action<StreamChunk> onChunk,
         CancellationToken cancellationToken)
     {
-        var en = settings.IsEnglishUi;
+        return StreamActionAsync(settings, action, inputText, image: null, onChunk, cancellationToken);
+    }
 
-        if (string.IsNullOrWhiteSpace(inputText))
+    public async Task StreamActionAsync(
+        AppSettings settings,
+        TextAction action,
+        string inputText,
+        ImageInput? image,
+        Action<StreamChunk> onChunk,
+        CancellationToken cancellationToken)
+    {
+        var en = settings.IsEnglishUi;
+        var hasImage = image is not null;
+
+        if (string.IsNullOrWhiteSpace(inputText) && !hasImage)
         {
-            throw new OpenAiClientException(en ? "Please enter text to process." : "请输入要处理的文本。");
+            throw new OpenAiClientException(en ? "Please enter text or attach an image to process." : "请输入要处理的文本或添加图片。");
         }
 
         if (string.IsNullOrWhiteSpace(settings.Model))
@@ -133,14 +228,15 @@ public sealed class OpenAiCompatibleClient : IDisposable
             throw new OpenAiClientException(en ? "Please select or enter a model name in Settings." : "请先在设置中填写或选择模型名称。");
         }
 
+        var modelName = settings.Model.Trim();
         var url = NormalizeChatCompletionsUrl(settings.BaseUrl, en);
         var client = GetOrCreateClient(settings);
         var ioTimeout = StreamReadTimeoutOverride ?? TimeSpan.FromSeconds(Math.Clamp(settings.TimeoutSeconds, 10, 600));
 
         var payload = new Dictionary<string, object>
         {
-            ["model"] = settings.Model.Trim(),
-            ["messages"] = BuildMessages(action, inputText),
+            ["model"] = modelName,
+            ["messages"] = BuildMultimodalMessages(action, inputText, image),
             ["stream"] = true
         };
 
@@ -177,14 +273,31 @@ public sealed class OpenAiCompatibleClient : IDisposable
             if (!response.IsSuccessStatusCode)
             {
                 var errorBody = await SafeReadStringAsync(response.Content, cancellationToken, ioTimeout);
-                throw new OpenAiClientException(FormatHttpError(response.StatusCode, errorBody, en));
+                throw CreateHttpException(response.StatusCode, errorBody, modelName, hasImage, en);
+            }
+
+            var sawAnyOutput = false;
+            string? finishReason = null;
+            void EmitChunk(StreamChunk chunk)
+            {
+                if (!string.IsNullOrEmpty(chunk.AnswerDelta) || !string.IsNullOrEmpty(chunk.ReasoningDelta))
+                {
+                    sawAnyOutput = true;
+                }
+
+                onChunk(chunk);
             }
 
             var contentType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
             if (contentType.Contains("application/json", StringComparison.OrdinalIgnoreCase))
             {
                 var body = await ReadBodyWithTimeoutAsync(response.Content, ioTimeout, settings, en, cancellationToken);
-                EmitNonStreamingResponse(body, onChunk, en);
+                EmitNonStreamingResponse(body, EmitChunk, ref finishReason, modelName, hasImage, en);
+                if (hasImage && !sawAnyOutput)
+                {
+                    throw CreateEmptyImageResponseException(finishReason, en);
+                }
+
                 return;
             }
 
@@ -225,19 +338,24 @@ public sealed class OpenAiCompatibleClient : IDisposable
                     break;
                 }
 
-                ParseSseJsonChunk(data, thinkParser, onChunk, en);
+                ParseSseJsonChunk(data, thinkParser, EmitChunk, ref finishReason, modelName, hasImage, en);
             }
 
             var flushed = thinkParser.Flush();
             if (!string.IsNullOrEmpty(flushed.AnswerDelta) || !string.IsNullOrEmpty(flushed.ReasoningDelta))
             {
-                onChunk(new StreamChunk(flushed.AnswerDelta, flushed.ReasoningDelta));
+                EmitChunk(new StreamChunk(flushed.AnswerDelta, flushed.ReasoningDelta));
             }
 
             // 兼容某些服务端返回非 SSE JSON 但未设置 application/json 响应头的情况
             if (!sawSseData && rawFallback.Length > 0)
             {
-                EmitNonStreamingResponse(rawFallback.ToString(), onChunk, en);
+                EmitNonStreamingResponse(rawFallback.ToString(), EmitChunk, ref finishReason, modelName, hasImage, en);
+            }
+
+            if (hasImage && !sawAnyOutput)
+            {
+                throw CreateEmptyImageResponseException(finishReason, en);
             }
         }
     }
@@ -441,7 +559,14 @@ public sealed class OpenAiCompatibleClient : IDisposable
         return choices[0];
     }
 
-    private static void ParseSseJsonChunk(string json, ThinkTagStreamParser thinkParser, Action<StreamChunk> onChunk, bool isEnglish)
+    private static void ParseSseJsonChunk(
+        string json,
+        ThinkTagStreamParser thinkParser,
+        Action<StreamChunk> onChunk,
+        ref string? finishReason,
+        string modelName,
+        bool hasImage,
+        bool isEnglish)
     {
         JsonNode? root;
         try
@@ -456,15 +581,19 @@ public sealed class OpenAiCompatibleClient : IDisposable
         var errorMsg = ExtractErrorMessage(root);
         if (!string.IsNullOrEmpty(errorMsg))
         {
-            throw new OpenAiClientException(isEnglish
-                ? $"Model service returned an error: {errorMsg}"
-                : $"模型服务返回错误：{errorMsg}");
+            throw CreateApiErrorException(errorMsg, modelName, hasImage, isEnglish);
         }
 
         var choice = GetFirstChoice(root);
         if (choice is null)
         {
             return;
+        }
+
+        var fr = choice["finish_reason"]?.GetValue<string>();
+        if (!string.IsNullOrWhiteSpace(fr))
+        {
+            finishReason = fr.Trim();
         }
 
         var delta = choice["delta"] ?? choice["message"];
@@ -495,7 +624,13 @@ public sealed class OpenAiCompatibleClient : IDisposable
         }
     }
 
-    private static void EmitNonStreamingResponse(string json, Action<StreamChunk> onChunk, bool isEnglish)
+    private static void EmitNonStreamingResponse(
+        string json,
+        Action<StreamChunk> onChunk,
+        ref string? finishReason,
+        string modelName,
+        bool hasImage,
+        bool isEnglish)
     {
         JsonNode? root;
         try
@@ -512,12 +647,17 @@ public sealed class OpenAiCompatibleClient : IDisposable
         var errorMsg = ExtractErrorMessage(root);
         if (!string.IsNullOrEmpty(errorMsg))
         {
-            throw new OpenAiClientException(isEnglish
-                ? $"Model service returned an error: {errorMsg}"
-                : $"模型服务返回错误：{errorMsg}");
+            throw CreateApiErrorException(errorMsg, modelName, hasImage, isEnglish);
         }
 
-        var message = GetFirstChoice(root)?["message"];
+        var choice = GetFirstChoice(root);
+        var fr = choice?["finish_reason"]?.GetValue<string>();
+        if (!string.IsNullOrWhiteSpace(fr))
+        {
+            finishReason = fr.Trim();
+        }
+
+        var message = choice?["message"];
         var content = ExtractTextContent(message?["content"]) ?? string.Empty;
         var reasoning = ExtractTextContent(message?["reasoning_content"]) ?? ExtractTextContent(message?["reasoning"]) ?? string.Empty;
 
@@ -648,18 +788,204 @@ public sealed class OpenAiCompatibleClient : IDisposable
             : $"请求超时（{settings.TimeoutSeconds} 秒），请检查网络或代理设置。";
     }
 
-    private static string FormatHttpError(HttpStatusCode statusCode, string body, bool isEnglish)
+    /// <summary>
+    /// 判断接口返回的错误是否表示当前模型不支持图片/视觉（多模态）输入。
+    /// 覆盖 OpenAI、DeepSeek、LiteLLM、Avaya WebAI、OpenRouter、Ollama、LM Studio、vLLM、Qwen、Gemini/Claude 代理等常见报错。
+    /// </summary>
+    public static bool IsVisionUnsupportedError(HttpStatusCode? statusCode, string? errorDetail)
     {
-        var detail = string.Empty;
+        if (statusCode is HttpStatusCode.Unauthorized
+            or HttpStatusCode.Forbidden
+            or HttpStatusCode.ProxyAuthenticationRequired
+            or HttpStatusCode.RequestTimeout
+            or HttpStatusCode.RequestEntityTooLarge
+            or HttpStatusCode.TooManyRequests
+            or HttpStatusCode.BadGateway
+            or HttpStatusCode.ServiceUnavailable
+            or HttpStatusCode.GatewayTimeout)
+        {
+            return false;
+        }
+
+        if (statusCode == HttpStatusCode.UnsupportedMediaType)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(errorDetail))
+        {
+            return false;
+        }
+
+        var d = errorDetail.Trim();
+
+        bool Has(string token) => d.Contains(token, StringComparison.OrdinalIgnoreCase);
+
+        if (Has("ChatCompletionRequestContent") ||
+            Has("mmproj") ||
+            Has("does not support image") ||
+            Has("doesn't support image") ||
+            Has("not support image") ||
+            Has("images are not supported") ||
+            Has("image is not supported") ||
+            Has("cannot read image") ||
+            Has("cannot process image") ||
+            Has("does not support vision") ||
+            Has("doesn't support vision") ||
+            Has("not support vision") ||
+            Has("vision is not supported") ||
+            Has("vision not supported") ||
+            Has("not a vision") ||
+            Has("no vision") ||
+            Has("does not support multimodal") ||
+            Has("doesn't support multimodal") ||
+            Has("not support multimodal") ||
+            Has("multimodal is not supported") ||
+            Has("multimodal not supported") ||
+            Has("unsupported content type") ||
+            Has("unsupported media type") ||
+            Has("content must be a string") ||
+            Has("不支持图片") ||
+            Has("不支持图像") ||
+            Has("不支持视觉") ||
+            Has("不支持多模态"))
+        {
+            return true;
+        }
+
+        // image_url 仅在伴随类型/能力拒绝语境时视为不支持视觉，避免将视觉模型的图片尺寸/编码/下载报错误判
+        if (Has("image_url") &&
+            (Has("unknown variant") ||
+             Has("invalid content") ||
+             Has("invalid type") ||
+             Has("only supported") ||
+             Has("not supported") ||
+             Has("unsupported") ||
+             Has("does not support") ||
+             Has("doesn't support") ||
+             Has("not allowed") ||
+             Has("unexpected") ||
+             Has("unrecognized") ||
+             Has("expected")))
+        {
+            return true;
+        }
+
+        // OpenAI / 兼容网关在纯文本模型收到数组 content 时常报 "expected a string, got array"
+        if ((Has("expected a string") || Has("expected string")) &&
+            (Has("array") || Has("content") || Has("messages")))
+        {
+            return true;
+        }
+
+        if (Has("image") &&
+            (Has("not supported") || Has("unsupported") || Has("no endpoints") || Has("only supported") || Has("invalid content")))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static OpenAiClientException CreateVisionUnsupportedException(string modelName, string? rawDetail, bool isEnglish)
+    {
+        var modelLabel = string.IsNullOrWhiteSpace(modelName)
+            ? (isEnglish ? "(current model)" : "当前模型")
+            : modelName;
+
+        var message = isEnglish
+            ? $"Model \"{modelLabel}\" does not support image recognition (vision input). Please switch to a vision-capable model (e.g. GPT-4o, Gemini, Claude, Qwen-VL) in Settings → Connection & Model."
+            : $"当前模型「{modelLabel}」不支持图片识别（视觉输入）。请在「设置 → 连接与模型」中切换支持视觉的多模态模型（如 GPT-4o、Gemini、Claude、Qwen-VL 等）。";
+
+        var detail = string.IsNullOrWhiteSpace(rawDetail)
+            ? null
+            : (rawDetail.Length > 260 ? rawDetail[..260] + "..." : rawDetail);
+
+        if (!string.IsNullOrWhiteSpace(detail))
+        {
+            message = isEnglish
+                ? $"{message}\nDetails: {detail}"
+                : $"{message}\n接口详情：{detail}";
+        }
+
+        return new OpenAiClientException(message, isVisionUnsupported: true, rawDetail: detail);
+    }
+
+    private static OpenAiClientException CreateEmptyImageResponseException(string? finishReason, bool isEnglish)
+    {
+        if (!string.IsNullOrWhiteSpace(finishReason) &&
+            (finishReason.Contains("content_filter", StringComparison.OrdinalIgnoreCase) ||
+             finishReason.Contains("safety", StringComparison.OrdinalIgnoreCase) ||
+             finishReason.Contains("prohibited", StringComparison.OrdinalIgnoreCase)))
+        {
+            return new OpenAiClientException(isEnglish
+                ? $"No text was returned because the response was blocked by the model's content filter ({finishReason})."
+                : $"未返回识别内容：请求触发了模型服务的内容安全过滤（{finishReason}）。");
+        }
+
+        return new OpenAiClientException(isEnglish
+            ? "No readable text was returned by the model. The image may contain no text, or the current model may not support image input."
+            : "模型未返回任何识别文字（可能是图片中无可识别内容，或当前模型未处理图片输入）。");
+    }
+
+    private static OpenAiClientException CreateApiErrorException(string errorMsg, string modelName, bool hasImage, bool isEnglish)
+    {
+        if (hasImage && IsVisionUnsupportedError(null, errorMsg))
+        {
+            return CreateVisionUnsupportedException(modelName, errorMsg, isEnglish);
+        }
+
+        return new OpenAiClientException(isEnglish
+            ? $"Model service returned an error: {errorMsg}"
+            : $"模型服务返回错误：{errorMsg}");
+    }
+
+    private static OpenAiClientException CreateHttpException(
+        HttpStatusCode statusCode,
+        string body,
+        string modelName,
+        bool hasImage,
+        bool isEnglish)
+    {
+        var detail = ExtractBodyDetail(body);
+
+        if (hasImage && statusCode == HttpStatusCode.RequestEntityTooLarge)
+        {
+            var msg = isEnglish
+                ? "The image payload exceeds the server limit (413). Please try a smaller or cropped image."
+                : "图片体积超出服务端限制（413），请尝试裁剪或压缩图片后重试。";
+            return new OpenAiClientException(string.IsNullOrWhiteSpace(detail) ? msg : $"{msg}\n{(isEnglish ? "Details" : "详情")}：{detail}");
+        }
+
+        if (hasImage && IsVisionUnsupportedError(statusCode, detail))
+        {
+            return CreateVisionUnsupportedException(modelName, detail, isEnglish);
+        }
+
+        return new OpenAiClientException(FormatHttpError(statusCode, body, isEnglish));
+    }
+
+    private static string ExtractBodyDetail(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return string.Empty;
+        }
+
         try
         {
             var root = JsonNode.Parse(body);
-            detail = ExtractErrorMessage(root) ?? string.Empty;
+            return ExtractErrorMessage(root) ?? string.Empty;
         }
         catch
         {
-            detail = body.Length > 200 ? body[..200] + "..." : body;
+            return body.Length > 200 ? body[..200] + "..." : body;
         }
+    }
+
+    private static string FormatHttpError(HttpStatusCode statusCode, string body, bool isEnglish)
+    {
+        var detail = ExtractBodyDetail(body);
 
         var hint = isEnglish
             ? statusCode switch

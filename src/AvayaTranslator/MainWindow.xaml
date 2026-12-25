@@ -205,9 +205,16 @@
                 </Grid.RowDefinitions>
 
                 <!-- Input Card -->
-                <Border Grid.Row="0" Style="{StaticResource FluentCardStyle}" Padding="14,10,14,12">
+                <Border x:Name="InputCardBorder"
+                        Grid.Row="0"
+                        Style="{StaticResource FluentCardStyle}"
+                        Padding="14,10,14,12"
+                        AllowDrop="True"
+                        PreviewDragOver="InputCard_PreviewDragOver"
+                        PreviewDrop="InputCard_PreviewDrop">
                     <Grid>
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
@@ -224,7 +231,29 @@
                                            Foreground="{DynamicResource TextMutedBrush}" Margin="8,0,0,0" VerticalAlignment="Center" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Button x:Name="PasteInputButton" Style="{StaticResource GhostButtonStyle}" Padding="8,3"
+                                <Button x:Name="UploadImageButton" Style="{StaticResource GhostButtonStyle}" Padding="7,3"
+                                        Click="UploadImageButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Viewbox Width="12.5" Height="12.5" Margin="0,0,4,0">
+                                            <Path Data="{StaticResource IconUpload}"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                        </Viewbox>
+                                        <TextBlock x:Name="UploadImageLabel" FontSize="12" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="PasteImageButton" Style="{StaticResource GhostButtonStyle}" Padding="7,3"
+                                        Click="PasteImageButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Viewbox Width="12.5" Height="12.5" Margin="0,0,4,0">
+                                            <Path Data="{StaticResource IconImage}"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                        </Viewbox>
+                                        <TextBlock x:Name="PasteImageLabel" FontSize="12" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="PasteInputButton" Style="{StaticResource GhostButtonStyle}" Padding="7,3"
                                         Click="PasteInputButton_Click">
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <Viewbox Width="12.5" Height="12.5" Margin="0,0,5,0">
@@ -249,7 +278,80 @@
                             </StackPanel>
                         </Grid>
 
-                        <Grid Grid.Row="1">
+                        <!-- Optional Attached Image Preview & OCR Bar -->
+                        <Border x:Name="ImageAttachmentBorder"
+                                Grid.Row="1"
+                                Visibility="Collapsed"
+                                Background="{DynamicResource CardSubtleBgBrush}"
+                                BorderBrush="{DynamicResource BorderBrushLight}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="8,6"
+                                Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0"
+                                        Width="54" Height="38"
+                                        CornerRadius="5"
+                                        BorderBrush="{DynamicResource BorderBrushLight}"
+                                        BorderThickness="1"
+                                        Background="{DynamicResource CanvasBgBrush}"
+                                        ClipToBounds="True">
+                                    <Image x:Name="AttachedImageThumb"
+                                           Stretch="UniformToFill"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                </Border>
+
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,8,0">
+                                    <TextBlock x:Name="AttachedImageNameText"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="AttachedImageMetaText"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               Margin="0,1,0,0"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="ExtractImageTextButton"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Padding="10,5"
+                                            FontSize="12"
+                                            Margin="0,0,4,0"
+                                            Click="ExtractImageTextButton_Click">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Viewbox Width="13" Height="13" Margin="0,0,5,0">
+                                                <Path Data="{StaticResource IconScanText}"
+                                                      Stroke="White"
+                                                      StrokeThickness="2"
+                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                            </Viewbox>
+                                            <TextBlock x:Name="ExtractImageTextLabel" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="RemoveImageButton"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            Padding="6,5"
+                                            Click="RemoveImageButton_Click">
+                                        <Viewbox Width="11.5" Height="11.5">
+                                            <Path Data="{StaticResource IconClose}"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  StrokeThickness="2" StrokeStartLineCap="Round" />
+                                        </Viewbox>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <Grid Grid.Row="2">
                             <TextBox x:Name="InputTextBox"
                                      AcceptsReturn="True"
                                      TextWrapping="Wrap"
@@ -314,6 +416,7 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
@@ -363,9 +466,66 @@
                             </StackPanel>
                         </Grid>
 
+                        <!-- Vision-Unsupported Notice Banner -->
+                        <Border x:Name="VisionWarningBanner"
+                                Grid.Row="1"
+                                Visibility="Collapsed"
+                                Background="{DynamicResource BrandSoftBgBrush}"
+                                BorderBrush="{DynamicResource BrandSoftBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="11,9"
+                                Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Viewbox Grid.Column="0" Width="16" Height="16" VerticalAlignment="Top" Margin="0,2,9,0">
+                                    <Path Data="{StaticResource IconAlert}"
+                                          Stroke="{DynamicResource BrandRedBrush}"
+                                          StrokeThickness="2"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                </Viewbox>
+
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="VisionWarningTitleText"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BrandRedBrush}" />
+                                    <TextBlock x:Name="VisionWarningDetailText"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource BrandGuideTextBrush}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,3,0,0" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="10,0,0,0">
+                                    <Button x:Name="SwitchModelButton"
+                                            Style="{StaticResource ActionButtonStyle}"
+                                            Padding="10,4"
+                                            FontSize="12"
+                                            Margin="0,0,4,0"
+                                            Click="SwitchModelButton_Click" />
+                                    <Button x:Name="DismissVisionWarningButton"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            Padding="5,4"
+                                            Click="DismissVisionWarningButton_Click">
+                                        <Viewbox Width="11" Height="11">
+                                            <Path Data="{StaticResource IconClose}"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  StrokeThickness="2" StrokeStartLineCap="Round" />
+                                        </Viewbox>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
                         <!-- Optional Reasoning Expander (collapsed by default, never copied) -->
                         <Expander x:Name="ReasoningExpander"
-                                  Grid.Row="1"
+                                  Grid.Row="2"
                                   Style="{StaticResource ModernExpanderStyle}"
                                   IsExpanded="False"
                                   Visibility="Collapsed"
@@ -384,7 +544,7 @@
                         </Expander>
 
                         <!-- Output Content -->
-                        <Grid Grid.Row="2">
+                        <Grid Grid.Row="3">
                             <FlowDocumentScrollViewer x:Name="MarkdownViewer"
                                                       VerticalScrollBarVisibility="Auto"
                                                       IsToolBarVisible="False"
