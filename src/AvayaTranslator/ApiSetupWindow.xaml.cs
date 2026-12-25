@@ -53,6 +53,7 @@ public partial class ApiSetupWindow : Window
         ModelComboBox.Text = UpdatedSettings.Model;
 
         _isInitializing = false;
+        ThemeService.ApplyWindowChrome(this);
         UpdateProviderUi();
         ApplyLocalization();
     }
@@ -315,11 +316,9 @@ public partial class ApiSetupWindow : Window
     {
         StatusText.Text = message;
         StatusText.Visibility = Visibility.Visible;
-        StatusText.Foreground = isError
-            ? (Brush)FindResource("BrandRedBrush")
-            : isSuccess
-                ? new SolidColorBrush(Color.FromRgb(0x15, 0x80, 0x3D))
-                : (Brush)FindResource("TextSecondaryBrush");
+        StatusText.SetResourceReference(
+            System.Windows.Controls.TextBlock.ForegroundProperty,
+            isError ? "BrandRedBrush" : isSuccess ? "SuccessFgBrush" : "TextSecondaryBrush");
     }
 
     protected override void OnClosed(EventArgs e)

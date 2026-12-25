@@ -1,9 +1,15 @@
+using System.ComponentModel;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using AvayaTranslator;
 using AvayaTranslator.Core.Models;
 using AvayaTranslator.Core.Services;
@@ -450,13 +456,17 @@ internal static class Program
             AssertTrue(doc.Blocks.Count >= 3, $"Expected at least 3 blocks, got {doc.Blocks.Count}");
         }));
 
-        // 11. ApiSetupWindow Provider Switch Isolates Avaya API Key from Third-Party
-        await RunTest("ApiSetupWindow Provider Switch Credential Isolation", () => RunOnStaThread(() =>
+        // 11. ApiSetupWindow Provider Switch, Fluent Theme & SettingsWindow History Cap UI
+        await RunTest("WPF UI: ApiSetupWindow Isolation, Fluent Theme, Dark Markdown & History Cap", () => RunOnStaThread(() =>
         {
-            var app = new App();
-            app.InitializeComponent();
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri("/AvayaTranslator;component/Themes/AppStyles.xaml", UriKind.Relative)
+            });
             L.SetLanguage("en-US");
 
+            // A. ApiSetupWindow provider credential isolation
             var settings = new AppSettings
             {
                 BaseUrl = AppSettings.DefaultAvayaBaseUrl,
@@ -476,11 +486,267 @@ internal static class Program
             AssertEqual(string.Empty, thirdPartyKey, "Avaya API key must NOT carry over to third-party provider");
             AssertEqual(string.Empty, thirdPartyModel, "Avaya model must NOT carry over to third-party provider");
 
-            // Switching back to Avaya should restore Avaya draft key cleanly
             ((PasswordBox)setup.FindName("ApiKeyPasswordBox")).Password = "THIRD-PARTY-KEY";
             ((RadioButton)setup.FindName("AvayaProviderRadio")).IsChecked = true;
             AssertEqual(AppSettings.DefaultAvayaBaseUrl, ((TextBox)setup.FindName("BaseUrlTextBox")).Text);
             AssertEqual("AVAYA-SECRET-KEY-DO-NOT-LEAK", ((PasswordBox)setup.FindName("ApiKeyPasswordBox")).Password);
+            setup.Close();
+
+            // B. Fluent Light / Dark Theme Switching, System Watcher & Dark Markdown
+            ThemeService.ApplyTheme(AppThemeMode.Dark);
+            AssertTrue(ThemeService.IsDark, "Dark mode should be active");
+            var darkDoc = MarkdownFlowRenderer.Render("## Title\n>quote\n`code`\n- item", isDark: true);
+            AssertTrue(darkDoc.Blocks.Count >= 4, "Dark Markdown should render all blocks");
+
+            // System theme follow-mode live refresh test (Finding #5)
+            var fakeOsDark = false;
+            ThemeService.SystemDarkThemeDetectorOverride = () => fakeOsDark;
+            try
+            {
+                ThemeService.ApplyTheme(AppThemeMode.System);
+                AssertTrue(!ThemeService.IsDark, "System mode should start Light when OS is Light");
+
+                fakeOsDark = true;
+                ThemeService.RefreshSystemThemeIfFollowing();
+                AssertTrue(ThemeService.IsDark, "System mode must update to Dark when OS switches to Dark");
+
+                ThemeService.ApplyTheme(AppThemeMode.Light);
+                ThemeService.RefreshSystemThemeIfFollowing();
+                AssertTrue(!ThemeService.IsDark, "Explicit Light mode must NOT be overridden by OS Dark");
+            }
+            finally
+            {
+                ThemeService.SystemDarkThemeDetectorOverride = null;
+            }
+
+            ThemeService.ApplyTheme(AppThemeMode.Light);
+            AssertTrue(!ThemeService.IsDark, "Light mode should be active");
+
+            // C. SettingsWindow History Cap (N <= 20), MinWidth English Actions Layout (Finding #3),
+            //    Live Dynamic Brush Updates (Finding #6), & History Re-Click Restore (Finding #4)
+            var tempDir = Path.Combine(Path.GetTempPath(), "AvayaTranslatorUiTest_" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                var settingsSvc = new SettingsService(tempDir);
+                var histSvc = new HistoryService(tempDir);
+                var updSvc = new UpdateService();
+                var actions = TextAction.CreateDefaults("en-US");
+
+                // Font Size Presets (Small / Normal / Large / ExtraLarge): dynamic resources, Markdown scaling & Settings cancel revert
+                ThemeService.ApplyFontSize(AppFontSizePreset.Small);
+                var smallEditor = (double)app.FindResource("EditorFontSize");
+                var smallDoc = MarkdownFlowRenderer.Render("Hello world");
+                ThemeService.ApplyFontSize(AppFontSizePreset.Normal);
+                var normalEditor = (double)app.FindResource("EditorFontSize");
+                var normalDoc = MarkdownFlowRenderer.Render("Hello world");
+                ThemeService.ApplyFontSize(AppFontSizePreset.Large);
+                var largeEditor = (double)app.FindResource("EditorFontSize");
+                var largeDoc = MarkdownFlowRenderer.Render("Hello world");
+                ThemeService.ApplyFontSize(AppFontSizePreset.ExtraLarge);
+                var xlEditor = (double)app.FindResource("EditorFontSize");
+                var xlDoc = MarkdownFlowRenderer.Render("Hello world");
+
+                AssertTrue(smallEditor < normalEditor && normalEditor < largeEditor && largeEditor < xlEditor,
+                    $"Font size presets must strictly increase: {smallEditor} < {normalEditor} < {largeEditor} < {xlEditor}");
+                AssertTrue(smallDoc.FontSize < normalDoc.FontSize && normalDoc.FontSize < largeDoc.FontSize && largeDoc.FontSize < xlDoc.FontSize,
+                    "Markdown FlowDocument FontSize must scale with preset");
+                ThemeService.ApplyFontSize(AppFontSizePreset.Normal);
+
+                var sw = new SettingsWindow(settings, actions, ai, updSvc, histSvc, "1.0.4", initialSectionIndex: 2);
+                var settingsRoot = (FrameworkElement)sw.Content;
+                settingsRoot.Measure(new Size(684, 500));
+                settingsRoot.Arrange(new Rect(0, 0, 684, 500));
+                settingsRoot.UpdateLayout();
+
+                var actionNameBox = (TextBox)sw.FindName("ActionNameTextBox");
+                AssertTrue(actionNameBox.ActualWidth >= 150,
+                    $"English SettingsWindow at MinWidth=700 must keep ActionNameTextBox wide enough to edit, got {actionNameBox.ActualWidth:F1}");
+
+                var countBox = (TextBox)sw.FindName("HistoryMaxCountTextBox");
+                countBox.Text = "50";
+                AssertEqual("20", countBox.Text, "Typing > 20 in HistoryMaxCountTextBox must clamp to 20");
+
+                // Selecting Large in Settings previews live, closing without Save reverts to original Normal
+                ((RadioButton)sw.FindName("FontLargeRadio")).IsChecked = true;
+                AssertEqual(AppFontSizePreset.Large, ThemeService.CurrentFontSizePreset, "FontLargeRadio should live-preview Large");
+                sw.Close();
+                AssertEqual(AppFontSizePreset.Normal, ThemeService.CurrentFontSizePreset, "Closing Settings without Save must revert font preset");
+
+                // MainWindow dynamic resource brush test (Finding #6), coalesced Markdown rebuild test,
+                // & History persistence load + re-click / no-stuck-latch test
+                histSvc.AddRecordAsync(new HistoryEntry
+                {
+                    ActionName = "Polish English",
+                    InputText = "original source sentence",
+                    OutputText = "polished output sentence"
+                }, maxCount: 20, persistHistory: true).GetAwaiter().GetResult();
+                histSvc.AddRecordAsync(new HistoryEntry
+                {
+                    ActionName = "Summarize",
+                    InputText = "second source sentence",
+                    OutputText = "second output sentence"
+                }, maxCount: 20, persistHistory: true).GetAwaiter().GetResult();
+
+                var mainWin = new MainWindow(settingsSvc, histSvc, ai, updSvc, settings, actions);
+                var statusText = (TextBlock)mainWin.FindName("StatusTextBlock");
+                var statusDot = (System.Windows.Shapes.Ellipse)mainWin.FindName("StatusDot");
+                var configDot = (System.Windows.Shapes.Ellipse)mainWin.FindName("ConfigStatusDot");
+
+                ThemeService.ApplyTheme(AppThemeMode.Dark);
+                var expectedDarkText = ((SolidColorBrush)app.FindResource("TextSecondaryBrush")).Color;
+                var expectedDarkOk = ((SolidColorBrush)app.FindResource("StatusDotOkBrush")).Color;
+                AssertEqual(expectedDarkText, ((SolidColorBrush)statusText.Foreground).Color,
+                    "StatusTextBlock.Foreground must dynamically update on theme switch");
+                AssertEqual(expectedDarkOk, ((SolidColorBrush)statusDot.Fill).Color,
+                    "StatusDot.Fill must dynamically update on theme switch");
+                AssertEqual(expectedDarkOk, ((SolidColorBrush)configDot.Fill).Color,
+                    "ConfigStatusDot.Fill must dynamically update on theme switch");
+                ThemeService.ApplyTheme(AppThemeMode.Light);
+
+                // Markdown rebuild count test (Finding #5):
+                // 1) Re-applying unchanged Theme/FontSize must cause 0 rebuilds.
+                // 2) Applying both Dark + Large together must coalesce to 1 rebuild.
+                var viewer = (FlowDocumentScrollViewer)mainWin.FindName("MarkdownViewer");
+                var historyList = (ListBox)mainWin.FindName("HistoryListBox");
+                var inputBox = (TextBox)mainWin.FindName("InputTextBox");
+                historyList.SelectedIndex = 0;
+                AssertEqual("second source sentence", inputBox.Text, "Initial selection should restore newest history input");
+
+                PumpDispatcher();
+                var mdRebuilds = 0;
+                var docProp = DependencyPropertyDescriptor.FromProperty(FlowDocumentScrollViewer.DocumentProperty, typeof(FlowDocumentScrollViewer));
+                EventHandler onDocChanged = (_, _) => mdRebuilds++;
+                docProp.AddValueChanged(viewer, onDocChanged);
+                try
+                {
+                    ThemeService.ApplyTheme(AppThemeMode.Light);
+                    ThemeService.ApplyFontSize(AppFontSizePreset.Normal);
+                    PumpDispatcher();
+                    AssertEqual(0, mdRebuilds, "No-op theme/font re-apply must trigger 0 Markdown rebuilds");
+
+                    // Opening and closing Settings without changes must also trigger 0 rebuilds
+                    var unchangedSw = new SettingsWindow(settings, actions, ai, updSvc, histSvc, "1.0.4", initialSectionIndex: 3);
+                    unchangedSw.Close();
+                    PumpDispatcher();
+                    AssertEqual(0, mdRebuilds, "Closing Settings without changes must trigger 0 Markdown rebuilds");
+
+                    // Changing both theme AND font size in same tick must coalesce to 1 Markdown rebuild
+                    ThemeService.ApplyTheme(AppThemeMode.Dark);
+                    ThemeService.ApplyFontSize(AppFontSizePreset.Large);
+                    PumpDispatcher();
+                    AssertEqual(1, mdRebuilds, "Simultaneous theme+font change must coalesce to 1 Markdown rebuild");
+
+                    ThemeService.ApplyTheme(AppThemeMode.Light);
+                    ThemeService.ApplyFontSize(AppFontSizePreset.Normal);
+                    PumpDispatcher();
+                }
+                finally
+                {
+                    docProp.RemoveValueChanged(viewer, onDocChanged);
+                }
+
+                // History re-click restore test & no sticky button-down latch test
+                inputBox.Text = "modified draft text";
+                AssertEqual("modified draft text", inputBox.Text);
+
+                var mainRoot = (FrameworkElement)mainWin.Content;
+                mainRoot.Measure(new Size(804, 580));
+                mainRoot.Arrange(new Rect(0, 0, 804, 580));
+                mainRoot.UpdateLayout();
+
+                // Simulate mouse-down on inner Copy button without card mouse-up (drag outside) -> must NOT block subsequent selection!
+                var innerBtn = new Button();
+                var cardWithBtn = new ListBoxItem { DataContext = historyList.Items[0], IsSelected = true, Content = innerBtn };
+                cardWithBtn.Measure(new Size(240, 80));
+                cardWithBtn.Arrange(new Rect(0, 0, 240, 80));
+                cardWithBtn.UpdateLayout();
+
+                var downMethod = typeof(MainWindow).GetMethod("HistoryListBoxItem_PreviewMouseLeftButtonDown", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                var upMethod = typeof(MainWindow).GetMethod("HistoryListBoxItem_PreviewMouseLeftButtonUp", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                var btnMouseDown = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
+                    Source = innerBtn
+                };
+                downMethod.Invoke(mainWin, [cardWithBtn, btnMouseDown]);
+
+                // Now select the other card (index 1) -> must restore cleanly (proving no sticky latch)
+                historyList.SelectedIndex = 1;
+                AssertEqual("original source sentence", inputBox.Text, "Button mouse-down dragged outside must NOT block subsequent history selection");
+
+                // Re-clicking already-selected card (index 1) must restore again after editing
+                inputBox.Text = "edited again";
+                var lbi = new ListBoxItem { DataContext = historyList.Items[1], IsSelected = true };
+                var fakeMouseDown = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent, Source = lbi };
+                var fakeMouseUp = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent, Source = lbi };
+                downMethod.Invoke(mainWin, [lbi, fakeMouseDown]);
+                upMethod.Invoke(mainWin, [lbi, fakeMouseUp]);
+                AssertEqual("original source sentence", inputBox.Text, "Re-clicking an already-selected history card must restore it again");
+
+                // End-to-end RunActionAsync when history.dat is locked: output preserved & status warns history save failed
+                var mockPort = GetFreePort();
+                using var mockServer = new HttpListener();
+                mockServer.Prefixes.Add($"http://127.0.0.1:{mockPort}/");
+                mockServer.Start();
+                var mockTask = Task.Run(async () =>
+                {
+                    var ctx = await mockServer.GetContextAsync();
+                    ctx.Response.ContentType = "text/event-stream; charset=utf-8";
+                    var payload = Encoding.UTF8.GetBytes("data: {\"choices\":[{\"delta\":{\"content\":\"Polished OK\"}}]}\n\ndata: [DONE]\n\n");
+                    await ctx.Response.OutputStream.WriteAsync(payload);
+                    ctx.Response.Close();
+                });
+
+                try
+                {
+                    var lockedSettings = new AppSettings
+                    {
+                        BaseUrl = $"http://127.0.0.1:{mockPort}/v1",
+                        ApiKey = "k",
+                        Model = "m",
+                        ProxyMode = ProxyMode.Direct,
+                        UiLanguage = "en-US",
+                        HistoryMaxCount = 20,
+                        PersistHistory = true
+                    };
+                    var lockedWin = new MainWindow(settingsSvc, histSvc, ai, updSvc, lockedSettings, actions);
+                    ((TextBox)lockedWin.FindName("InputTextBox")).Text = "test input";
+
+                    using (var fileLock = new FileStream(histSvc.HistoryFilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+                    {
+                        var runMethod = typeof(MainWindow).GetMethod("RunActionAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                        var runTask = (Task)runMethod.Invoke(lockedWin, [actions[0]])!;
+                        while (!runTask.IsCompleted)
+                        {
+                            PumpDispatcher();
+                            Thread.Sleep(15);
+                        }
+                        runTask.GetAwaiter().GetResult();
+                    }
+
+                    var lockedOut = ((TextBox)lockedWin.FindName("PlainOutputTextBox")).Text;
+                    var lockedStatus = ((TextBlock)lockedWin.FindName("StatusTextBlock")).Text;
+                    AssertEqual("Polished OK", lockedOut, "Generated output must be preserved even if history save fails");
+                    AssertTrue(lockedStatus.Contains("history save failed", StringComparison.OrdinalIgnoreCase),
+                        "Status bar must warn when history persistence fails, got: " + lockedStatus);
+
+                    lockedWin.PrepareForExit();
+                    lockedWin.Close();
+                }
+                finally
+                {
+                    mockServer.Stop();
+                    mockTask.Wait(TimeSpan.FromSeconds(3));
+                }
+
+                mainWin.PrepareForExit();
+                mainWin.Close();
+                histSvc.Dispose();
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
         }));
 
         // 12. UpdateService Security, Check, 403 Fallback (?query), Stalled Timeout & Strict SHA256
@@ -671,8 +937,142 @@ internal static class Program
             }
         });
 
+        // 13. HistoryService Retention Cap (Max 20), Async Serial Persistence, DPAPI Encryption, N=0 Recovery & Search
+        await RunTest("HistoryService Retention Cap (<= 20), Async Serial DPAPI & N=0 Cleanup", async () =>
+        {
+            AssertEqual(0, AppSettings.ClampHistoryMaxCount(-5));
+            AssertEqual(0, AppSettings.ClampHistoryMaxCount(0));
+            AssertEqual(12, AppSettings.ClampHistoryMaxCount(12));
+            AssertEqual(20, AppSettings.ClampHistoryMaxCount(20));
+            AssertEqual(20, AppSettings.ClampHistoryMaxCount(999), "History max count must strictly cap at 20");
+
+            var tempDir = Path.Combine(Path.GetTempPath(), "AvayaTranslatorHistTest_" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                var settingsSvc = new SettingsService(tempDir);
+                var s = new AppSettings { HistoryMaxCount = 150, PersistHistory = true, ThemeMode = AppThemeMode.Dark, FontSizePreset = AppFontSizePreset.ExtraLarge };
+                settingsSvc.SaveSettings(s);
+                var reloadedSettings = settingsSvc.LoadSettings();
+                AssertEqual(20, reloadedSettings.HistoryMaxCount, "SettingsService must clamp HistoryMaxCount to 20");
+                AssertEqual(AppThemeMode.Dark, reloadedSettings.ThemeMode);
+                AssertEqual(AppFontSizePreset.ExtraLarge, reloadedSettings.FontSizePreset);
+                AssertTrue(reloadedSettings.PersistHistory, "PersistHistory should persist");
+
+                using var svc = new HistoryService(tempDir);
+                for (var idx = 1; idx <= 25; idx++)
+                {
+                    var addRes = await svc.AddRecordAsync(new HistoryEntry
+                    {
+                        TimestampUtc = DateTimeOffset.UtcNow.AddSeconds(idx),
+                        ActionName = idx % 2 == 0 ? "Translate to Chinese" : "Polish English",
+                        InputText = $"UniqueInputSecret_{idx}",
+                        OutputText = $"UniqueOutputSecret_{idx}"
+                    }, maxCount: 99, persistHistory: true);
+                    AssertTrue(addRes.Success, "AddRecordAsync should succeed: " + addRes.ErrorMessage);
+                }
+
+                // Strictly capped at 20, keeping most recent (25 down to 6)
+                AssertEqual(20, svc.Count, "HistoryService must enforce upper cap of 20 even if caller passes 99");
+                var all = svc.GetAll();
+                AssertEqual("UniqueInputSecret_25", all[0].InputText, "Newest item should be first");
+                AssertEqual("UniqueInputSecret_6", all[^1].InputText, "Oldest retained item should be #6");
+
+                // Disk file must be DPAPI encrypted, NEVER plaintext
+                AssertTrue(File.Exists(svc.HistoryFilePath), "Encrypted history.dat should exist");
+                var rawDisk = File.ReadAllText(svc.HistoryFilePath);
+                AssertTrue(rawDisk.StartsWith("dpapi:", StringComparison.Ordinal), "history.dat must be DPAPI-encrypted");
+                AssertTrue(!rawDisk.Contains("UniqueInputSecret_25", StringComparison.Ordinal), "history.dat must not contain plaintext");
+
+                // Reload in fresh instance
+                using var svc2 = new HistoryService(tempDir);
+                var loaded = svc2.Load(maxCount: 20, persistHistory: true);
+                AssertEqual(20, loaded.Count);
+                AssertEqual("UniqueInputSecret_25", loaded[0].InputText);
+
+                // Unchanged ApplyRetentionAsync must skip redundant disk rewrite
+                var writeTimeBefore = File.GetLastWriteTimeUtc(svc2.HistoryFilePath);
+                await Task.Delay(30);
+                var noopRetention = await svc2.ApplyRetentionAsync(maxCount: 20, persistHistory: true);
+                AssertTrue(noopRetention.Success, "No-op retention should succeed");
+                AssertEqual(writeTimeBefore, File.GetLastWriteTimeUtc(svc2.HistoryFilePath),
+                    "Unchanged ApplyRetentionAsync must skip redundant re-encryption/write");
+
+                // Search
+                var hits = svc2.Search("UniqueOutputSecret_18");
+                AssertEqual(1, hits.Count);
+                AssertEqual("UniqueInputSecret_18", hits[0].InputText);
+
+                // Lower retention N -> trims immediately
+                var trimRes = await svc2.ApplyRetentionAsync(maxCount: 5, persistHistory: true);
+                AssertTrue(trimRes.Success, "Retention trim should succeed");
+                AssertEqual(5, svc2.Count);
+
+                // Locked history.dat must report ClearAsync failure (not silent success),
+                // failed AddRecordAsync must clean up history.dat.tmp,
+                // and ApplyRetentionAsync(0) while locked clears in-memory display immediately
+                // while startup Load(0, true) cleans up the stale file once unlocked!
+                using (var exclusiveLock = new FileStream(svc2.HistoryFilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    var lockedClear = await svc2.ClearAsync(deleteDiskFile: true);
+                    AssertTrue(!lockedClear.Success, "ClearAsync must report failure when history.dat is locked");
+                    AssertEqual(5, svc2.Count, "In-memory entries must remain consistent when ClearAsync fails");
+
+                    var lockedAdd = await svc2.AddRecordAsync(new HistoryEntry { InputText = "tmp-in", OutputText = "tmp-out" }, 20, true);
+                    AssertTrue(!lockedAdd.Success, "AddRecordAsync must report failure when atomic rename is blocked");
+                    AssertTrue(!File.Exists(svc2.TempHistoryFilePath), "Failed write must clean up leftover .tmp file");
+
+                    var lockedDisable = await svc2.ApplyRetentionAsync(maxCount: 0, persistHistory: true);
+                    AssertTrue(!lockedDisable.Success, "Disabling N=0 while file locked must report cleanup failure");
+                    AssertEqual(0, svc2.Count, "Disabling N=0 must stop showing/searching entries immediately");
+                }
+
+                // Startup Load(0, true) after lock release must clean up stale history.dat so re-enabling sees 0 zombie records
+                using var svcRestart = new HistoryService(tempDir);
+                svcRestart.Load(maxCount: 0, persistHistory: true);
+                AssertTrue(!File.Exists(svcRestart.HistoryFilePath), "Startup Load(0) must delete leftover history.dat");
+                AssertEqual(0, svcRestart.Load(maxCount: 20, persistHistory: true).Count, "Re-enabling after N=0 must not resurrect old records");
+
+                // Stale leftover .tmp file must also be removed by ClearAsync()
+                await svcRestart.AddRecordAsync(new HistoryEntry { InputText = "a", OutputText = "b" }, 5, persistHistory: true);
+                File.WriteAllText(svcRestart.TempHistoryFilePath, "stale-tmp");
+                var cleanClear = await svcRestart.ClearAsync(deleteDiskFile: true);
+                AssertTrue(cleanClear.Success, "ClearAsync should succeed");
+                AssertEqual(0, svcRestart.Count);
+                AssertTrue(!File.Exists(svcRestart.HistoryFilePath), "history.dat must be deleted");
+                AssertTrue(!File.Exists(svcRestart.TempHistoryFilePath), "history.dat.tmp must also be deleted");
+
+                // Serial ordering: concurrent AddRecordAsync + ClearAsync must end cleanly with no resurrected file
+                var addT = svcRestart.AddRecordAsync(new HistoryEntry { InputText = "race-in", OutputText = "race-out" }, 5, persistHistory: true);
+                var clearT = svcRestart.ClearAsync(deleteDiskFile: true);
+                await Task.WhenAll(addT, clearT);
+                AssertEqual(0, svcRestart.Count);
+                AssertTrue(!File.Exists(svcRestart.HistoryFilePath), "ClearAsync after AddRecordAsync must not be overwritten by stale snapshot");
+
+                // Session-only switch deletes disk file
+                await svcRestart.AddRecordAsync(new HistoryEntry { InputText = "session-in", OutputText = "session-out" }, 5, persistHistory: true);
+                AssertTrue(File.Exists(svcRestart.HistoryFilePath), "history.dat should exist before session-only switch");
+                var sessRes = await svcRestart.ApplyRetentionAsync(maxCount: 5, persistHistory: false);
+                AssertTrue(sessRes.Success, "Switching to session-only should succeed");
+                AssertEqual(1, svcRestart.Count);
+                AssertTrue(!File.Exists(svcRestart.HistoryFilePath), "Switching to session-only must delete history.dat");
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
+        });
+
         Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
         return failed == 0 ? 0 : 1;
+    }
+
+    private static void PumpDispatcher()
+    {
+        var frame = new DispatcherFrame();
+        Dispatcher.CurrentDispatcher.BeginInvoke(
+            DispatcherPriority.Background,
+            new Action(() => frame.Continue = false));
+        Dispatcher.PushFrame(frame);
     }
 
     private static Task RunOnStaThread(Action action)
@@ -682,6 +1082,8 @@ internal static class Program
         {
             try
             {
+                SynchronizationContext.SetSynchronizationContext(
+                    new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
                 action();
                 tcs.SetResult();
             }

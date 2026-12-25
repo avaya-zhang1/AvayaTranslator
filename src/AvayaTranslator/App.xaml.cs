@@ -11,6 +11,7 @@ public partial class App : Application
     private SingleInstanceManager? _singleInstance;
     private TrayIconService? _trayIcon;
     private OpenAiCompatibleClient? _aiClient;
+    private HistoryService? _historyService;
     private MainWindow? _mainWindow;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -30,12 +31,16 @@ public partial class App : Application
         var settingsService = new SettingsService();
         var settings = settingsService.LoadSettings();
         L.SetLanguage(settings.UiLanguage);
+        ThemeService.ApplyTheme(settings.ThemeMode);
+        ThemeService.ApplyFontSize(settings.FontSizePreset);
+        ThemeService.StartSystemThemeWatcher();
 
+        _historyService = new HistoryService(settingsService.ConfigDirectory);
         var actions = settingsService.LoadActions();
         _aiClient = new OpenAiCompatibleClient();
         var updateService = new UpdateService();
 
-        _mainWindow = new MainWindow(settingsService, _aiClient, updateService, settings, actions);
+        _mainWindow = new MainWindow(settingsService, _historyService, _aiClient, updateService, settings, actions);
         MainWindow = _mainWindow;
 
         _trayIcon = new TrayIconService();
@@ -70,8 +75,10 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        ThemeService.StopSystemThemeWatcher();
         _trayIcon?.Dispose();
         _aiClient?.Dispose();
+        _historyService?.Dispose();
         _singleInstance?.Dispose();
         base.OnExit(e);
     }

@@ -39,8 +39,21 @@ public partial class UpdateWindow : Window
         _updateService = updateService;
         _release = release;
 
+        ThemeService.ThemeChanged += OnThemeChanged;
+        ThemeService.ApplyWindowChrome(this);
         ApplyLocalization();
         PopulateContent();
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            var notes = string.IsNullOrWhiteSpace(_release.ReleaseNotes)
+                ? L.Get("Update.NoReleaseNotes")
+                : _release.ReleaseNotes;
+            NotesViewer.Document = MarkdownFlowRenderer.Render(notes);
+        });
     }
 
     private void ApplyLocalization()
@@ -201,15 +214,14 @@ public partial class UpdateWindow : Window
     {
         StatusText.Text = text;
         StatusText.Visibility = Visibility.Visible;
-        StatusText.Foreground = isError
-            ? (Brush)FindResource("BrandRedBrush")
-            : isSuccess
-                ? new SolidColorBrush(Color.FromRgb(0x15, 0x80, 0x3D))
-                : (Brush)FindResource("TextSecondaryBrush");
+        StatusText.SetResourceReference(
+            System.Windows.Controls.TextBlock.ForegroundProperty,
+            isError ? "BrandRedBrush" : isSuccess ? "SuccessFgBrush" : "TextSecondaryBrush");
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        ThemeService.ThemeChanged -= OnThemeChanged;
         _downloadCts?.Cancel();
         _downloadCts?.Dispose();
         base.OnClosed(e);

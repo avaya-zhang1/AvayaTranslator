@@ -21,9 +21,11 @@ Unlike Electron or WebView2-based tools, Avaya Translator runs as a single nativ
   - Hide to system tray or stay on taskbar (configurable).
   - Global hotkey activation (`Ctrl+Alt+T` by default, customizable via key recorder) with optional auto-fill from clipboard.
   - Always-on-top pin toggle, single-instance guard, and optional per-user Windows auto-start (no admin rights required).
+- **Modern Windows 11 Fluent UI, Themes & Font Presets**: Native Fluent styling with Light / Dark / Follow Windows System theme (synchronized with the native DWM title bar), plus four instant font size presets (**Small / Normal / Large / XL**) for comfortable reading.
+- **Recent Operation History (`Ctrl+H`)**: Collapsible right-side history drawer with real-time search, one-click restore, and quick copy/delete. Keeps up to `N` recent operations (configurable `0–20`, `0` disables history) with choice of **DPAPI-encrypted local persistence** or **session-only memory**.
 - **Bilingual UI**: Switch between **English** and **简体中文** live from the top bar or Settings without restarting.
 - **Built-In Update Checker**: Optional silent daily update check plus manual check from Settings or the tray menu, with proxy-aware download and automatic `SHA256SUMS.txt` verification.
-- **Local-First Privacy**: API keys and proxy passwords are encrypted locally using Windows DPAPI (`CurrentUser`) in `%LOCALAPPDATA%\AvayaTranslator\settings.json`. Source text and AI responses are kept strictly in memory and never written to disk.
+- **Local-First Privacy**: API keys, proxy passwords, and optional recent history (`history.dat`) are encrypted locally using Windows DPAPI (`CurrentUser`) under `%LOCALAPPDATA%\AvayaTranslator\`, with zero plaintext history on disk and one-click clear or session-only mode.
 
 ---
 

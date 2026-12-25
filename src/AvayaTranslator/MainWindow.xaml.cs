@@ -17,7 +17,26 @@ public readonly record struct TrayBalloonArgs(string Title, string Message);
 
 public partial class MainWindow : Window
 {
+    private sealed class HistoryDisplayItem(HistoryEntry entry, string timeLabel, string copyLabel, string deleteLabel)
+    {
+        public HistoryEntry Entry { get; } = entry;
+        public string ActionName => string.IsNullOrWhiteSpace(Entry.ActionName) ? "-" : Entry.ActionName;
+        public string TimeLabel { get; } = timeLabel;
+        public string InputPreview { get; } = ToSingleLinePreview(entry.InputText, 120);
+        public string OutputPreview { get; } = ToSingleLinePreview(entry.OutputText, 140);
+        public string CopyButtonLabel { get; } = copyLabel;
+        public string DeleteButtonLabel { get; } = deleteLabel;
+
+        private static string ToSingleLinePreview(string? text, int maxLen)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+            var compact = text.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim();
+            return compact.Length <= maxLen ? compact : compact[..maxLen] + "...";
+        }
+    }
+
     private readonly SettingsService _settingsService;
+    private readonly HistoryService _historyService;
     private readonly OpenAiCompatibleClient _aiClient;
     private readonly UpdateService _updateService;
     private readonly GlobalHotKeyManager _hotKeyManager = new();
@@ -32,6 +51,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _updateCheckCts;
     private UpdateCheckResult? _availableUpdate;
     private TextAction? _lastOutputAction;
+    private string? _lastOutputActionNameOverride;
     private bool _isExiting;
     private bool _isStreaming;
     private bool _outputDirty;
@@ -39,11 +59,16 @@ public partial class MainWindow : Window
     private bool _hotKeyAttached;
     private bool _initialSetupChecked;
     private bool _autoUpdateCheckScheduled;
+    private bool _isHistoryDrawerOpen;
+    private bool _suppressHistorySelection;
+    private bool _themeRenderPending;
+    private HistoryEntry? _reclickCandidateEntry;
 
     public event EventHandler<TrayBalloonArgs>? TrayBalloonRequested;
 
     public MainWindow(
         SettingsService settingsService,
+        HistoryService historyService,
         OpenAiCompatibleClient aiClient,
         UpdateService updateService,
         AppSettings settings,
@@ -52,10 +77,13 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         _settingsService = settingsService;
+        _historyService = historyService;
         _aiClient = aiClient;
         _updateService = updateService;
         _settings = settings;
         _actions = actions;
+
+        _historyService.Load(_settings.HistoryMaxCount, _settings.PersistHistory);
 
         _renderTimer = new DispatcherTimer
         {
@@ -74,10 +102,42 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(() => ShowAndActivate(readClipboard: _settings.AutoReadClipboardOnHotKey));
         };
 
+        ThemeService.ThemeChanged += OnThemeChanged;
+        ThemeService.ApplyWindowChrome(this);
+
         ApplyLocalization();
         ApplySettingsToUi();
         RebuildActionButtons();
         SetStatus(L.Get("Main.Ready"));
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        if (_isExiting || !_settings.RenderMarkdown || _themeRenderPending)
+        {
+            return;
+        }
+
+        bool hasAnswer;
+        lock (_answerBuilder)
+        {
+            hasAnswer = _answerBuilder.Length > 0;
+        }
+
+        if (!hasAnswer)
+        {
+            return;
+        }
+
+        _themeRenderPending = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _themeRenderPending = false;
+            if (!_isExiting && _settings.RenderMarkdown)
+            {
+                FlushOutputToUi();
+            }
+        });
     }
 
     public void InitializeHiddenForTray()
@@ -91,6 +151,7 @@ public partial class MainWindow : Window
     public void PrepareForExit()
     {
         _isExiting = true;
+        ThemeService.ThemeChanged -= OnThemeChanged;
         _activeCts?.Cancel();
         _activeCts?.Dispose();
         _updateCheckCts?.Cancel();
@@ -153,6 +214,7 @@ public partial class MainWindow : Window
     public void ShowAndActivate(bool readClipboard)
     {
         _memoryTrimService.CancelPendingTrim();
+        ThemeService.RefreshSystemThemeIfFollowing();
         ShowInTaskbar = true;
 
         if (!IsVisible)
@@ -182,7 +244,16 @@ public partial class MainWindow : Window
 
     private void Window_SourceInitialized(object? sender, EventArgs e)
     {
+        ThemeService.ApplyWindowChrome(this);
         AttachAndRegisterHotKey();
+    }
+
+    private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_isHistoryDrawerOpen)
+        {
+            UpdateHistoryDrawerLayout();
+        }
     }
 
     private void Window_ContentRendered(object? sender, EventArgs e)
@@ -350,7 +421,7 @@ public partial class MainWindow : Window
 
             if (setupDialog.OpenFullSettingsRequested)
             {
-                OpenSettingsDialog(initialTabIndex: 0);
+                OpenSettingsDialog(initialSectionIndex: 1);
                 return;
             }
 
@@ -358,7 +429,6 @@ public partial class MainWindow : Window
         }
         else
         {
-            // 用户如果在首次引导窗口中切换了语言，也同步保留语言偏好
             if (!string.Equals(_settings.UiLanguage, setupDialog.UpdatedSettings.UiLanguage, StringComparison.OrdinalIgnoreCase))
             {
                 _settings.UiLanguage = setupDialog.UpdatedSettings.UiLanguage;
@@ -436,29 +506,33 @@ public partial class MainWindow : Window
     private void ApplyLocalization()
     {
         LangSwitchButton.Content = L.IsEnglish ? "中文" : "EN";
-        PinToggleButton.Content = L.Get("Main.Pin");
         PinToggleButton.ToolTip = L.Get("Main.PinTip");
-        SettingsButton.Content = L.Get("Main.Settings");
+        ThemeToggleButton.ToolTip = L.Get("Main.ThemeTip");
         SettingsButton.ToolTip = L.Get("Main.SettingsTip");
         ConfigBadgeButton.ToolTip = L.Get("Main.BadgeTip");
+        HistoryToggleButton.ToolTip = L.Get("Main.HistoryTip");
 
         InputTitleText.Text = L.Get("Main.InputTitle");
         InputCharCountText.Text = L.Format("Main.CharCount", InputTextBox.Text.Length);
-        PasteInputButton.Content = L.Get("Main.Paste");
-        ClearInputButton.Content = L.Get("Main.Clear");
+        PasteInputLabel.Text = L.Get("Main.Paste");
+        ClearInputLabel.Text = L.Get("Main.Clear");
         InputPlaceholderText.Text = L.Get("Main.InputPlaceholder");
         CancelButton.Content = L.Get("Main.Stop");
 
-        OutputTitleText.Text = _lastOutputAction is null
-            ? L.Get("Main.OutputTitle")
-            : L.Format("Main.OutputTitleWithAction", _lastOutputAction.GetDisplayName(L.IsEnglish));
+        UpdateOutputTitleText();
         MarkdownToggleButton.Content = L.Get("Main.MarkdownToggle");
         MarkdownToggleButton.ToolTip = L.Get("Main.MarkdownTip");
-        UseAsInputButton.Content = L.Get("Main.UseAsInput");
+        UseAsInputLabel.Text = L.Get("Main.UseAsInput");
         UseAsInputButton.ToolTip = L.Get("Main.UseAsInputTip");
-        CopyResultButton.Content = L.Get("Main.CopyResult");
+        CopyResultLabel.Text = L.Get("Main.CopyResult");
         ReasoningExpander.Header = L.Get("Main.ReasoningHeader");
         OutputPlaceholderText.Text = L.Get("Main.OutputPlaceholder");
+
+        HistoryDrawerTitleText.Text = L.Get("Main.HistoryDrawerTitle");
+        CloseHistoryDrawerButton.Content = L.Get("Main.HistoryClose") + " ✕";
+        HistorySearchPlaceholder.Text = L.Get("Main.HistorySearchPlaceholder");
+        ClearHistoryButton.Content = L.Get("Main.HistoryClearAll");
+        HistoryLimitFooterButton.ToolTip = L.Get("Main.HistoryLimitTip");
 
         if (_availableUpdate is not null)
         {
@@ -467,6 +541,23 @@ public partial class MainWindow : Window
         }
 
         UpdateConfigBadge();
+        RefreshHistoryList();
+    }
+
+    private void UpdateOutputTitleText()
+    {
+        if (_lastOutputAction is not null)
+        {
+            OutputTitleText.Text = L.Format("Main.OutputTitleWithAction", _lastOutputAction.GetDisplayName(L.IsEnglish));
+        }
+        else if (!string.IsNullOrWhiteSpace(_lastOutputActionNameOverride))
+        {
+            OutputTitleText.Text = L.Format("Main.OutputTitleWithAction", _lastOutputActionNameOverride);
+        }
+        else
+        {
+            OutputTitleText.Text = L.Get("Main.OutputTitle");
+        }
     }
 
     private void ApplySettingsToUi()
@@ -475,7 +566,6 @@ public partial class MainWindow : Window
         PinToggleButton.IsChecked = _settings.AlwaysOnTop;
         MarkdownToggleButton.IsChecked = _settings.RenderMarkdown;
         UpdateOutputViewerMode();
-        UpdateConfigBadge();
     }
 
     private void UpdateConfigBadge()
@@ -495,6 +585,9 @@ public partial class MainWindow : Window
         };
 
         ConfigBadgeText.Text = $"{model} · {proxyLabel}";
+        ConfigStatusDot.SetResourceReference(
+            System.Windows.Shapes.Shape.FillProperty,
+            _settings.NeedsInitialSetup() ? "BrandRedBrush" : "StatusDotOkBrush");
     }
 
     private void RebuildActionButtons()
@@ -507,10 +600,10 @@ public partial class MainWindow : Window
             var hintBtn = new Button
             {
                 Content = L.Get("Main.AddActionsHint"),
-                Style = (Style)FindResource("ActionButtonStyle"),
+                Style = (Style)FindResource("ActionPillButtonStyle"),
                 Margin = new Thickness(0, 0, 8, 6)
             };
-            hintBtn.Click += (_, _) => OpenSettingsDialog(initialTabIndex: 1);
+            hintBtn.Click += (_, _) => OpenSettingsDialog(initialSectionIndex: 2);
             ActionsWrapPanel.Children.Add(hintBtn);
             return;
         }
@@ -525,10 +618,10 @@ public partial class MainWindow : Window
             var displayName = action.GetDisplayName(L.IsEnglish);
             var btn = new Button
             {
-                Content = displayName,
+                Content = isPrimary ? $"✦ {displayName}" : displayName,
                 Tag = action,
-                Style = (Style)FindResource(isPrimary ? "PrimaryButtonStyle" : "ActionButtonStyle"),
-                Margin = new Thickness(0, 0, 8, 6),
+                Style = (Style)FindResource(isPrimary ? "PrimaryPillButtonStyle" : "ActionPillButtonStyle"),
+                Margin = new Thickness(0, 0, 7, 6),
                 IsEnabled = !_isStreaming,
                 ToolTip = isPrimary ? L.Get("Main.DefaultActionTip") : L.Format("Main.RunActionTip", displayName)
             };
@@ -570,7 +663,7 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(_settings.BaseUrl) || string.IsNullOrWhiteSpace(_settings.Model))
         {
             SetStatus(L.Get("Main.NeedConfig"), isError: true);
-            OpenSettingsDialog(initialTabIndex: 0);
+            OpenSettingsDialog(initialSectionIndex: 0);
             return;
         }
 
@@ -595,11 +688,12 @@ public partial class MainWindow : Window
         _reasoningBuilder.Clear();
         _outputDirty = false;
         _lastOutputAction = action;
+        _lastOutputActionNameOverride = null;
         var displayName = action.GetDisplayName(L.IsEnglish);
         ReasoningExpander.Visibility = Visibility.Collapsed;
         ReasoningExpander.IsExpanded = false;
         ReasoningTextBox.Clear();
-        OutputTitleText.Text = L.Format("Main.OutputTitleWithAction", displayName);
+        UpdateOutputTitleText();
         FlushOutputToUi();
 
         SetStreamingState(true, L.Format("Main.RunningAction", displayName));
@@ -634,7 +728,47 @@ public partial class MainWindow : Window
             sw.Stop();
             _renderTimer.Stop();
             FlushOutputToUi();
-            SetStreamingState(false, L.Format("Main.DoneElapsed", sw.Elapsed.TotalSeconds));
+
+            // 记录最近 N 次成功操作（N 上限 20）
+            string finalAnswer;
+            string finalReasoning;
+            lock (_answerBuilder)
+            {
+                finalAnswer = _answerBuilder.ToString();
+                finalReasoning = _reasoningBuilder.ToString();
+            }
+
+            var historySaveResult = new HistoryOperationResult(true);
+            if (!string.IsNullOrWhiteSpace(finalAnswer) && _settings.HistoryMaxCount > 0)
+            {
+                historySaveResult = await _historyService.AddRecordAsync(
+                    new HistoryEntry
+                    {
+                        TimestampUtc = DateTimeOffset.UtcNow,
+                        ActionId = action.Id,
+                        ActionName = displayName,
+                        Model = _settings.Model,
+                        InputText = inputText,
+                        OutputText = finalAnswer,
+                        ReasoningText = finalReasoning,
+                        ElapsedSeconds = sw.Elapsed.TotalSeconds
+                    },
+                    _settings.HistoryMaxCount,
+                    _settings.PersistHistory);
+                RefreshHistoryList();
+            }
+
+            if (historySaveResult.Success)
+            {
+                SetStreamingState(false, L.Format("Main.DoneElapsed", sw.Elapsed.TotalSeconds));
+            }
+            else
+            {
+                SetStreamingState(
+                    false,
+                    L.Format("Main.DoneHistorySaveFailed", sw.Elapsed.TotalSeconds, historySaveResult.ErrorMessage ?? string.Empty),
+                    isError: true);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -672,6 +806,11 @@ public partial class MainWindow : Window
             ReasoningExpander.Visibility = Visibility.Visible;
             ReasoningTextBox.Text = reasoning;
         }
+        else
+        {
+            ReasoningExpander.Visibility = Visibility.Collapsed;
+            ReasoningTextBox.Clear();
+        }
 
         OutputPlaceholderText.Visibility = string.IsNullOrEmpty(answer) ? Visibility.Visible : Visibility.Collapsed;
         PlainOutputTextBox.Text = answer;
@@ -686,17 +825,345 @@ public partial class MainWindow : Window
     {
         _isStreaming = streaming;
         CancelButton.Visibility = streaming ? Visibility.Visible : Visibility.Collapsed;
-        SetStatus(status, isError);
+        SetStatus(status, isError, isBusy: streaming);
         RebuildActionButtons();
     }
 
-    private void SetStatus(string text, bool isError = false)
+    private void SetStatus(string text, bool isError = false, bool isBusy = false)
     {
         StatusTextBlock.Text = text;
         StatusTextBlock.ToolTip = text;
-        StatusTextBlock.Foreground = isError
-            ? (Brush)FindResource("BrandRedBrush")
-            : (Brush)FindResource("TextSecondaryBrush");
+        StatusTextBlock.SetResourceReference(
+            TextBlock.ForegroundProperty,
+            isError ? "BrandRedBrush" : "TextSecondaryBrush");
+        StatusDot.SetResourceReference(
+            System.Windows.Shapes.Shape.FillProperty,
+            isError || isBusy ? "BrandRedBrush" : "StatusDotOkBrush");
+    }
+
+    // --- History Drawer Logic ---
+
+    private void HistoryToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetHistoryDrawerOpen(HistoryToggleButton.IsChecked == true);
+    }
+
+    private void CloseHistoryDrawerButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetHistoryDrawerOpen(false);
+    }
+
+    private void SetHistoryDrawerOpen(bool open)
+    {
+        _isHistoryDrawerOpen = open;
+        _reclickCandidateEntry = null;
+        HistoryToggleButton.IsChecked = open;
+        HistoryDrawerBorder.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        UpdateHistoryDrawerLayout();
+
+        if (open)
+        {
+            RefreshHistoryList();
+            HistorySearchTextBox.Focus();
+        }
+    }
+
+    private void UpdateHistoryDrawerLayout()
+    {
+        if (!_isHistoryDrawerOpen)
+        {
+            HistoryColumn.Width = new GridLength(0);
+            Grid.SetColumn(HistoryDrawerBorder, 1);
+            HistoryDrawerBorder.HorizontalAlignment = HorizontalAlignment.Stretch;
+            HistoryDrawerBorder.Width = double.NaN;
+            return;
+        }
+
+        // 宽屏并排停靠，窄屏右侧覆盖，保证主输入输出卡片始终舒适可读
+        if (ActualWidth >= 760)
+        {
+            HistoryColumn.Width = new GridLength(278);
+            Grid.SetColumn(HistoryDrawerBorder, 1);
+            HistoryDrawerBorder.HorizontalAlignment = HorizontalAlignment.Stretch;
+            HistoryDrawerBorder.Width = double.NaN;
+        }
+        else
+        {
+            HistoryColumn.Width = new GridLength(0);
+            Grid.SetColumn(HistoryDrawerBorder, 0);
+            HistoryDrawerBorder.HorizontalAlignment = HorizontalAlignment.Right;
+            HistoryDrawerBorder.Width = 274;
+        }
+    }
+
+    private void UpdateHistoryHeaderAndFooter()
+    {
+        var total = _historyService.Count;
+        var limit = AppSettings.ClampHistoryMaxCount(_settings.HistoryMaxCount);
+        HistoryToggleLabel.Text = limit > 0
+            ? L.Format("Main.HistoryWithCount", total, limit)
+            : L.Get("Main.History");
+        HistoryLimitFooterButton.Content = L.Format("Main.HistoryLimitFooter", limit);
+        ClearHistoryButton.IsEnabled = total > 0;
+    }
+
+    private void RefreshHistoryList()
+    {
+        UpdateHistoryHeaderAndFooter();
+
+        var query = HistorySearchTextBox.Text;
+        HistorySearchPlaceholder.Visibility = string.IsNullOrEmpty(query) ? Visibility.Visible : Visibility.Collapsed;
+
+        var limit = AppSettings.ClampHistoryMaxCount(_settings.HistoryMaxCount);
+        var matched = limit > 0 ? _historyService.Search(query) : [];
+        HistoryCountBadgeText.Text = $"{matched.Count} / {limit}";
+
+        var copyLabel = L.Get("Main.HistoryCopy");
+        var deleteLabel = L.Get("Main.HistoryDelete");
+        var items = matched
+            .Select(e => new HistoryDisplayItem(e, FormatRelativeTime(e.TimestampUtc), copyLabel, deleteLabel))
+            .ToList();
+
+        _suppressHistorySelection = true;
+        try
+        {
+            HistoryListBox.ItemsSource = items;
+            HistoryListBox.SelectedIndex = -1;
+        }
+        finally
+        {
+            _suppressHistorySelection = false;
+        }
+
+        if (items.Count == 0)
+        {
+            HistoryEmptyText.Visibility = Visibility.Visible;
+            if (limit <= 0)
+            {
+                HistoryEmptyText.Text = L.Get("Main.HistoryDisabled");
+            }
+            else if (!string.IsNullOrWhiteSpace(query))
+            {
+                HistoryEmptyText.Text = L.Format("Main.HistoryNoMatch", query.Trim());
+            }
+            else
+            {
+                HistoryEmptyText.Text = L.Get("Main.HistoryEmpty");
+            }
+        }
+        else
+        {
+            HistoryEmptyText.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void HistorySearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        RefreshHistoryList();
+    }
+
+    private void HistoryListBoxItem_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _reclickCandidateEntry = !IsInsideButton(e.OriginalSource) &&
+                                 sender is ListBoxItem { IsSelected: true, DataContext: HistoryDisplayItem item }
+            ? item.Entry
+            : null;
+    }
+
+    private void HistoryListBoxItem_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        var candidate = _reclickCandidateEntry;
+        _reclickCandidateEntry = null;
+
+        if (!IsInsideButton(e.OriginalSource) && !_isStreaming && candidate is not null)
+        {
+            RestoreHistoryEntry(candidate);
+        }
+    }
+
+    private void HistoryListBoxItem_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (IsInsideButton(e.OriginalSource))
+        {
+            return;
+        }
+
+        if ((e.Key == Key.Enter || e.Key == Key.Space) &&
+            !_isStreaming &&
+            sender is ListBoxItem { DataContext: HistoryDisplayItem item })
+        {
+            e.Handled = true;
+            RestoreHistoryEntry(item.Entry);
+        }
+    }
+
+    private static bool IsInsideButton(object? source)
+    {
+        var current = source as DependencyObject;
+        while (current is not null)
+        {
+            if (current is Button)
+            {
+                return true;
+            }
+
+            if (current is ListBoxItem)
+            {
+                return false;
+            }
+
+            current = VisualTreeHelper.GetParent(current);
+        }
+
+        return false;
+    }
+
+    private void HistoryListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        _reclickCandidateEntry = null;
+        if (_suppressHistorySelection || _isStreaming)
+        {
+            return;
+        }
+
+        if (HistoryListBox.SelectedItem is HistoryDisplayItem item)
+        {
+            RestoreHistoryEntry(item.Entry);
+        }
+    }
+
+    private void RestoreHistoryEntry(HistoryEntry entry)
+    {
+        InputTextBox.Text = entry.InputText;
+        InputTextBox.CaretIndex = InputTextBox.Text.Length;
+
+        lock (_answerBuilder)
+        {
+            _answerBuilder.Clear();
+            _answerBuilder.Append(entry.OutputText);
+            _reasoningBuilder.Clear();
+            _reasoningBuilder.Append(entry.ReasoningText);
+            _outputDirty = false;
+        }
+
+        _lastOutputAction = _actions.FirstOrDefault(a => a.Id == entry.ActionId);
+        _lastOutputActionNameOverride = _lastOutputAction is null ? entry.ActionName : null;
+        ReasoningExpander.IsExpanded = false;
+        UpdateOutputTitleText();
+        FlushOutputToUi();
+        SetStatus(L.Format("Main.HistoryRestored", FormatRelativeTime(entry.TimestampUtc)));
+    }
+
+    private void HistoryItemCopyButton_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Button { Tag: HistoryEntry entry } && !string.IsNullOrEmpty(entry.OutputText))
+        {
+            try
+            {
+                Clipboard.SetText(entry.OutputText);
+                SetStatus(L.Get("Main.Copied"));
+            }
+            catch
+            {
+                SetStatus(L.Get("Main.CopyFailed"), isError: true);
+            }
+        }
+    }
+
+    private async void HistoryItemDeleteButton_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Button { Tag: HistoryEntry entry })
+        {
+            var res = await _historyService.RemoveAsync(entry.Id, _settings.PersistHistory);
+            RefreshHistoryList();
+            if (!res.Success && !string.IsNullOrWhiteSpace(res.ErrorMessage))
+            {
+                SetStatus(L.Format("Main.HistoryDeleteFailed", res.ErrorMessage), isError: true);
+            }
+        }
+    }
+
+    private async void ClearHistoryButton_Click(object sender, RoutedEventArgs e)
+    {
+        var count = _historyService.Count;
+        if (count == 0) return;
+
+        var confirm = MessageBox.Show(
+            this,
+            L.Format("Main.HistoryClearConfirmBody", count),
+            L.Get("Main.HistoryClearConfirmTitle"),
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        ClearHistoryButton.IsEnabled = false;
+        var res = await _historyService.ClearAsync(deleteDiskFile: true);
+        RefreshHistoryList();
+        if (res.Success)
+        {
+            SetStatus(L.Get("Settings.HistoryCleared"));
+        }
+        else
+        {
+            var msg = L.Format("Main.HistoryClearFailed", res.ErrorMessage ?? string.Empty);
+            SetStatus(msg, isError: true);
+            MessageBox.Show(this, msg, L.Get("Main.HistoryClearConfirmTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void HistoryLimitFooterButton_Click(object sender, RoutedEventArgs e)
+    {
+        OpenSettingsDialog(initialSectionIndex: 3);
+    }
+
+    private static string FormatRelativeTime(DateTimeOffset utcTime)
+    {
+        var local = utcTime.ToLocalTime();
+        var now = DateTimeOffset.Now;
+        var diff = now - local;
+
+        if (diff.TotalSeconds < 60)
+        {
+            return L.Get("Main.TimeJustNow");
+        }
+
+        if (diff.TotalMinutes < 60)
+        {
+            return L.Format("Main.TimeMinutesAgo", (int)diff.TotalMinutes);
+        }
+
+        if (local.Date == now.Date)
+        {
+            return L.Format("Main.TimeHoursAgo", Math.Max(1, (int)diff.TotalHours));
+        }
+
+        if (local.Date == now.Date.AddDays(-1))
+        {
+            return L.Format("Main.TimeYesterday", local.ToString("HH:mm"));
+        }
+
+        return local.ToString("MM-dd HH:mm");
+    }
+
+    // --- Header & Workspace Actions ---
+
+    private void ThemeToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.ThemeMode = ThemeService.IsDark ? AppThemeMode.Light : AppThemeMode.Dark;
+        ThemeService.ApplyTheme(_settings.ThemeMode);
+        try
+        {
+            _settingsService.SaveSettings(_settings);
+        }
+        catch
+        {
+        }
     }
 
     private void LangSwitchButton_Click(object sender, RoutedEventArgs e)
@@ -779,9 +1246,11 @@ public partial class MainWindow : Window
         try
         {
             Clipboard.SetText(text);
-            CopyResultButton.Content = L.Get("Main.Copied");
+            CopyResultLabel.Text = L.Get("Main.Copied");
+            CopyResultButton.SetResourceReference(ForegroundProperty, "SuccessFgBrush");
             await Task.Delay(1400);
-            CopyResultButton.Content = L.Get("Main.CopyResult");
+            CopyResultLabel.Text = L.Get("Main.CopyResult");
+            CopyResultButton.ClearValue(ForegroundProperty);
         }
         catch
         {
@@ -842,14 +1311,21 @@ public partial class MainWindow : Window
 
     private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
-        OpenSettingsDialog(initialTabIndex: 0);
+        OpenSettingsDialog(initialSectionIndex: 0);
     }
 
-    private void OpenSettingsDialog(int initialTabIndex = 0)
+    private void OpenSettingsDialog(int initialSectionIndex = 0)
     {
         _hotKeyManager.Unregister();
 
-        var dialog = new SettingsWindow(_settings, _actions, _aiClient, _updateService, GetCurrentAppVersion(), initialTabIndex)
+        var dialog = new SettingsWindow(
+            _settings,
+            _actions,
+            _aiClient,
+            _updateService,
+            _historyService,
+            GetCurrentAppVersion(),
+            initialSectionIndex)
         {
             Owner = this
         };
@@ -859,11 +1335,14 @@ public partial class MainWindow : Window
         {
             ApplyAvailableUpdate(foundUpdate);
         }
+
         if (saved)
         {
             _settings = dialog.UpdatedSettings;
             _actions = dialog.UpdatedActions;
             L.SetLanguage(_settings.UiLanguage);
+            ThemeService.ApplyTheme(_settings.ThemeMode);
+            ThemeService.ApplyFontSize(_settings.FontSizePreset);
             _settingsService.SaveSettings(_settings);
             _settingsService.SaveActions(_actions);
             AutoStartService.SetEnabled(_settings.StartWithWindows);
@@ -872,9 +1351,31 @@ public partial class MainWindow : Window
             ApplySettingsToUi();
             RebuildActionButtons();
             SetStatus(L.Get("Main.SettingsSaved"));
+
+            _ = ApplyHistoryRetentionAfterSettingsSaveAsync(_settings.HistoryMaxCount, _settings.PersistHistory);
+        }
+        else
+        {
+            // 用户如果在设置中点击了立即清空历史但最终点了取消，仍刷新列表计数
+            RefreshHistoryList();
         }
 
         AttachAndRegisterHotKey();
+    }
+
+    private async Task ApplyHistoryRetentionAfterSettingsSaveAsync(int maxCount, bool persistHistory)
+    {
+        var retentionResult = await _historyService.ApplyRetentionAsync(maxCount, persistHistory);
+        if (_isExiting)
+        {
+            return;
+        }
+
+        RefreshHistoryList();
+        if (!retentionResult.Success && !_isStreaming)
+        {
+            SetStatus(L.Format("Main.HistorySyncFailed", retentionResult.ErrorMessage ?? string.Empty), isError: true);
+        }
     }
 
     private async void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -889,12 +1390,21 @@ public partial class MainWindow : Window
                 await RunActionAsync(target);
             }
         }
+        else if (e.Key == Key.H && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            SetHistoryDrawerOpen(!_isHistoryDrawerOpen);
+        }
         else if (e.Key == Key.Escape)
         {
             e.Handled = true;
             if (_isStreaming)
             {
                 _activeCts?.Cancel();
+            }
+            else if (_isHistoryDrawerOpen)
+            {
+                SetHistoryDrawerOpen(false);
             }
             else if (_settings.MinimizeToTray)
             {

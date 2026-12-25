@@ -3,301 +3,628 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Avaya Translator"
         Icon="Assets/app.ico"
-        Width="780"
+        Width="820"
         Height="640"
         MinWidth="560"
         MinHeight="460"
         WindowStartupLocation="CenterScreen"
-        Background="{StaticResource CanvasBgBrush}"
+        Background="{DynamicResource CanvasBgBrush}"
         FontFamily="{StaticResource AppFontFamily}"
         PreviewKeyDown="Window_PreviewKeyDown"
         Closing="Window_Closing"
         StateChanged="Window_StateChanged"
+        SizeChanged="Window_SizeChanged"
         SourceInitialized="Window_SourceInitialized"
         ContentRendered="Window_ContentRendered">
 
-    <Grid Margin="14,12,14,12">
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" MinHeight="130" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="10" />
-            <RowDefinition Height="1.35*" MinHeight="170" />
+            <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Header Bar -->
-        <Grid Grid.Row="0" Margin="0,0,0,10">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                <Border Width="26" Height="26" CornerRadius="6" Background="{StaticResource BrandRedBrush}" Margin="0,0,9,0">
-                    <TextBlock Text="A" Foreground="White" FontWeight="Bold" FontSize="15"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </Border>
-                <TextBlock Text="Avaya Translator" FontSize="16" FontWeight="SemiBold"
-                           Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
-            </StackPanel>
-
-            <Grid Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,8,0">
+        <!-- Scheme A: Single-Layer Fluent Header Bar -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource CanvasBgBrush}"
+                BorderBrush="{DynamicResource BorderBrushLight}"
+                BorderThickness="0,0,0,1"
+                Padding="16,8,14,8">
+            <Grid>
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Button x:Name="ConfigBadgeButton"
-                        Grid.Column="0"
-                        HorizontalAlignment="Left"
-                        Click="SettingsButton_Click"
-                        Cursor="Hand">
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="BadgeBorder"
-                                    Background="{StaticResource SubtleBgBrush}"
-                                    BorderBrush="{StaticResource BorderBrushLight}"
-                                    BorderThickness="1"
-                                    CornerRadius="12"
-                                    Padding="10,3">
-                                <ContentPresenter />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="BadgeBorder" Property="Background" Value="{StaticResource SubtleHoverBrush}" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Button.Template>
-                    <TextBlock x:Name="ConfigBadgeText"
-                               FontSize="12"
-                               Foreground="{StaticResource TextSecondaryBrush}"
-                               TextTrimming="CharacterEllipsis"
-                               MaxWidth="260" />
-                </Button>
+                <!-- Brand -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="25" Height="25" CornerRadius="7" Background="{DynamicResource BrandRedBrush}" Margin="0,0,9,0">
+                        <TextBlock Text="A" Foreground="White" FontWeight="Bold" FontSize="14"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="Avaya Translator" FontSize="14.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                </StackPanel>
 
-                <Button x:Name="UpdateBadgeButton"
-                        Grid.Column="1"
-                        Margin="6,0,0,0"
-                        Visibility="Collapsed"
-                        Click="UpdateBadgeButton_Click"
-                        Cursor="Hand">
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="UpdBorder"
-                                    Background="#ECFDF5"
-                                    BorderBrush="#86EFAC"
-                                    BorderThickness="1"
-                                    CornerRadius="12"
-                                    Padding="9,3">
-                                <ContentPresenter />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="UpdBorder" Property="Background" Value="#D1FAE5" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Button.Template>
-                    <TextBlock x:Name="UpdateBadgeText"
-                               FontSize="11.5"
-                               FontWeight="SemiBold"
-                               Foreground="#15803D" />
-                </Button>
-            </Grid>
-
-            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="LangSwitchButton"
-                        Style="{StaticResource GhostButtonStyle}"
-                        Content="EN"
-                        Margin="0,0,4,0"
-                        Click="LangSwitchButton_Click"
-                        ToolTip="Switch UI Language / 切换中英文界面" />
-                <ToggleButton x:Name="PinToggleButton"
-                              Style="{StaticResource GhostToggleButtonStyle}"
-                              Margin="0,0,4,0"
-                              Click="PinToggleButton_Click" />
-                <Button x:Name="SettingsButton"
-                        Style="{StaticResource GhostButtonStyle}"
-                        Click="SettingsButton_Click" />
-            </StackPanel>
-        </Grid>
-
-        <!-- Input Card -->
-        <Border Grid.Row="1"
-                Background="{StaticResource CardBgBrush}"
-                BorderBrush="{StaticResource BorderBrushLight}"
-                BorderThickness="1"
-                CornerRadius="8"
-                Padding="12,8,12,10">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-
-                <Grid Grid.Row="0" Margin="0,0,0,6">
+                <!-- Status Pills -->
+                <Grid Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,8,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="InputTitleText" FontSize="12.5" FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="InputCharCountText" FontSize="11.5"
-                                   Foreground="#9CA3AF" Margin="8,0,0,0" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal">
-                        <Button x:Name="PasteInputButton" Style="{StaticResource GhostButtonStyle}" Padding="8,3"
-                                Click="PasteInputButton_Click" />
-                        <Button x:Name="ClearInputButton" Style="{StaticResource GhostButtonStyle}" Padding="8,3"
-                                Click="ClearInputButton_Click" />
-                    </StackPanel>
+
+                    <Button x:Name="ConfigBadgeButton"
+                            Grid.Column="0"
+                            HorizontalAlignment="Left"
+                            Click="SettingsButton_Click"
+                            Cursor="Hand">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="BadgeBorder"
+                                        Background="{DynamicResource CardBgBrush}"
+                                        BorderBrush="{DynamicResource BorderBrushLight}"
+                                        BorderThickness="1"
+                                        CornerRadius="12"
+                                        Padding="10,3.5">
+                                    <ContentPresenter />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="BadgeBorder" Property="Background" Value="{DynamicResource SubtleBgBrush}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="ConfigStatusDot"
+                                     Width="6.5" Height="6.5"
+                                     Fill="{DynamicResource StatusDotOkBrush}"
+                                     VerticalAlignment="Center"
+                                     Margin="0,0,6,0" />
+                            <TextBlock x:Name="ConfigBadgeText"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       MaxWidth="220" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button x:Name="UpdateBadgeButton"
+                            Grid.Column="1"
+                            Margin="6,0,0,0"
+                            Visibility="Collapsed"
+                            Click="UpdateBadgeButton_Click"
+                            Cursor="Hand">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="UpdBorder"
+                                        Background="{DynamicResource SuccessBgBrush}"
+                                        BorderBrush="{DynamicResource SuccessBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="12"
+                                        Padding="9,3.5">
+                                    <ContentPresenter />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="UpdBorder" Property="Background" Value="{DynamicResource SuccessHoverBrush}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <TextBlock x:Name="UpdateBadgeText"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource SuccessFgBrush}" />
+                    </Button>
                 </Grid>
 
-                <Grid Grid.Row="1">
-                    <TextBox x:Name="InputTextBox"
-                             AcceptsReturn="True"
-                             TextWrapping="Wrap"
-                             VerticalScrollBarVisibility="Auto"
-                             BorderThickness="0"
-                             Background="Transparent"
-                             FontSize="14"
-                             Foreground="{StaticResource TextPrimaryBrush}"
-                             TextChanged="InputTextBox_TextChanged" />
-                    <TextBlock x:Name="InputPlaceholderText"
-                               Foreground="#9CA3AF"
-                               FontSize="13.5"
-                               Margin="4,2,0,0"
-                               IsHitTestVisible="False"
-                               TextWrapping="Wrap" />
-                </Grid>
+                <!-- Right Vector Icon Toolbar -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ToggleButton x:Name="HistoryToggleButton"
+                                  Style="{StaticResource GhostToggleButtonStyle}"
+                                  Padding="8,4"
+                                  Margin="0,0,4,0"
+                                  Click="HistoryToggleButton_Click">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Viewbox Width="14" Height="14" Margin="0,0,5,0">
+                                <Path Data="{StaticResource IconClock}"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                      StrokeThickness="1.9"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                            </Viewbox>
+                            <TextBlock x:Name="HistoryToggleLabel" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ToggleButton>
+
+                    <Button x:Name="LangSwitchButton"
+                            Style="{StaticResource GhostButtonStyle}"
+                            Content="EN"
+                            FontSize="12"
+                            FontWeight="SemiBold"
+                            Padding="8,4"
+                            Margin="0,0,3,0"
+                            Click="LangSwitchButton_Click"
+                            ToolTip="Switch UI Language / 切换中英文界面" />
+
+                    <ToggleButton x:Name="PinToggleButton"
+                                  Style="{StaticResource GhostToggleButtonStyle}"
+                                  Padding="7,5"
+                                  Margin="0,0,3,0"
+                                  Click="PinToggleButton_Click">
+                        <Viewbox Width="14" Height="14">
+                            <Path Data="{StaticResource IconPin}"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                  StrokeThickness="1.9"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                        </Viewbox>
+                    </ToggleButton>
+
+                    <Button x:Name="ThemeToggleButton"
+                            Style="{StaticResource GhostButtonStyle}"
+                            Padding="7,5"
+                            Margin="0,0,3,0"
+                            Click="ThemeToggleButton_Click">
+                        <Viewbox Width="14" Height="14">
+                            <Path Data="{StaticResource IconTheme}"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.9"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        </Viewbox>
+                    </Button>
+
+                    <Button x:Name="SettingsButton"
+                            Style="{StaticResource GhostButtonStyle}"
+                            Padding="7,5"
+                            Click="SettingsButton_Click">
+                        <Viewbox Width="14" Height="14">
+                            <Path Data="{StaticResource IconSettings}"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.9"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                        </Viewbox>
+                    </Button>
+                </StackPanel>
             </Grid>
         </Border>
 
-        <!-- Dynamic Actions & Status Bar -->
-        <Grid Grid.Row="2" Margin="0,10,0,2">
+        <!-- Body: Main Workspace + Collapsible Right History Drawer -->
+        <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition x:Name="HistoryColumn" Width="0" />
             </Grid.ColumnDefinitions>
 
-            <WrapPanel x:Name="ActionsWrapPanel" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" />
-
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
-                <TextBlock x:Name="StatusTextBlock"
-                           FontSize="12"
-                           Foreground="{StaticResource TextSecondaryBrush}"
-                           VerticalAlignment="Center"
-                           Margin="0,0,8,0"
-                           MaxWidth="220"
-                           TextTrimming="CharacterEllipsis" />
-                <Button x:Name="CancelButton"
-                        Style="{StaticResource ActionButtonStyle}"
-                        Padding="10,5"
-                        Visibility="Collapsed"
-                        Click="CancelButton_Click" />
-            </StackPanel>
-        </Grid>
-
-        <!-- Splitter -->
-        <GridSplitter Grid.Row="3"
-                      Height="6"
-                      HorizontalAlignment="Stretch"
-                      VerticalAlignment="Center"
-                      Background="Transparent"
-                      Cursor="SizeNS" />
-
-        <!-- Output Card -->
-        <Border Grid.Row="4"
-                Background="{StaticResource CardBgBrush}"
-                BorderBrush="{StaticResource BorderBrushLight}"
-                BorderThickness="1"
-                CornerRadius="8"
-                Padding="12,8,12,10">
-            <Grid>
+            <!-- Main Input / Actions / Output Workspace -->
+            <Grid Grid.Column="0" Margin="16,14,16,16">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="*" MinHeight="125" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
+                    <RowDefinition Height="10" />
+                    <RowDefinition Height="1.35*" MinHeight="165" />
                 </Grid.RowDefinitions>
 
-                <Grid Grid.Row="0" Margin="0,0,0,6">
+                <!-- Input Card -->
+                <Border Grid.Row="0" Style="{StaticResource FluentCardStyle}" Padding="14,10,14,12">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="InputTitleText" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                <TextBlock x:Name="InputCharCountText" FontSize="11.5"
+                                           Foreground="{DynamicResource TextMutedBrush}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <Button x:Name="PasteInputButton" Style="{StaticResource GhostButtonStyle}" Padding="8,3"
+                                        Click="PasteInputButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Viewbox Width="12.5" Height="12.5" Margin="0,0,5,0">
+                                            <Path Data="{StaticResource IconPaste}"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                        </Viewbox>
+                                        <TextBlock x:Name="PasteInputLabel" FontSize="12" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="ClearInputButton" Style="{StaticResource GhostButtonStyle}" Padding="8,3"
+                                        Click="ClearInputButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Viewbox Width="11.5" Height="11.5" Margin="0,0,4,0">
+                                            <Path Data="{StaticResource IconClose}"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  StrokeThickness="2" StrokeStartLineCap="Round" />
+                                        </Viewbox>
+                                        <TextBlock x:Name="ClearInputLabel" FontSize="12" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Grid.Row="1">
+                            <TextBox x:Name="InputTextBox"
+                                     AcceptsReturn="True"
+                                     TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto"
+                                     BorderThickness="0"
+                                     Background="Transparent"
+                                     FontSize="{DynamicResource EditorFontSize}"
+                                     Foreground="{DynamicResource TextPrimaryBrush}"
+                                     CaretBrush="{DynamicResource TextPrimaryBrush}"
+                                     TextChanged="InputTextBox_TextChanged" />
+                            <TextBlock x:Name="InputPlaceholderText"
+                                       Foreground="{DynamicResource TextMutedBrush}"
+                                       FontSize="{DynamicResource PlaceholderFontSize}"
+                                       Margin="4,2,0,0"
+                                       IsHitTestVisible="False"
+                                       TextWrapping="Wrap" />
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <!-- Dynamic Pill Actions & Status Bar -->
+                <Grid Grid.Row="1" Margin="0,12,0,2">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
-                        <TextBlock x:Name="OutputTitleText" FontSize="12.5" FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"
+
+                    <WrapPanel x:Name="ActionsWrapPanel" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" />
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,4">
+                        <Ellipse x:Name="StatusDot"
+                                 Width="6.5" Height="6.5"
+                                 Fill="{DynamicResource StatusDotOkBrush}"
+                                 VerticalAlignment="Center"
+                                 Margin="0,0,6,0" />
+                        <TextBlock x:Name="StatusTextBlock"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,8,0"
+                                   MaxWidth="210"
                                    TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal">
-                        <ToggleButton x:Name="MarkdownToggleButton"
-                                      Style="{StaticResource GhostToggleButtonStyle}"
-                                      Padding="8,3"
-                                      Margin="0,0,4,0"
-                                      Click="MarkdownToggleButton_Click" />
-                        <Button x:Name="UseAsInputButton"
-                                Style="{StaticResource GhostButtonStyle}"
-                                Padding="8,3"
-                                Margin="0,0,4,0"
-                                Click="UseAsInputButton_Click" />
-                        <Button x:Name="CopyResultButton"
-                                Style="{StaticResource ActionButtonStyle}"
-                                Padding="10,4"
-                                Click="CopyResultButton_Click" />
+                        <Button x:Name="CancelButton"
+                                Style="{StaticResource ActionPillButtonStyle}"
+                                Padding="11,4"
+                                Visibility="Collapsed"
+                                Click="CancelButton_Click" />
                     </StackPanel>
                 </Grid>
 
-                <!-- Optional Reasoning Expander (collapsed by default, never copied) -->
-                <Expander x:Name="ReasoningExpander"
-                          Grid.Row="1"
-                          IsExpanded="False"
-                          Visibility="Collapsed"
-                          Margin="0,0,0,6"
-                          Foreground="{StaticResource TextSecondaryBrush}"
-                          FontSize="12">
-                    <TextBox x:Name="ReasoningTextBox"
-                             IsReadOnly="True"
-                             TextWrapping="Wrap"
-                             VerticalScrollBarVisibility="Auto"
-                             MaxHeight="110"
-                             Margin="0,4,0,0"
-                             Padding="8,6"
-                             Background="#F9FAFB"
-                             BorderBrush="{StaticResource BorderBrushLight}"
-                             BorderThickness="1"
-                             FontSize="12.5"
-                             Foreground="{StaticResource TextSecondaryBrush}" />
-                </Expander>
+                <!-- Splitter -->
+                <GridSplitter Grid.Row="2"
+                              Height="6"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Center"
+                              Background="Transparent"
+                              Cursor="SizeNS" />
 
-                <!-- Output Content -->
-                <Grid Grid.Row="2">
-                    <FlowDocumentScrollViewer x:Name="MarkdownViewer"
-                                              VerticalScrollBarVisibility="Auto"
-                                              IsToolBarVisible="False"
-                                              BorderThickness="0"
-                                              Background="Transparent" />
+                <!-- Output Card -->
+                <Border Grid.Row="3" Style="{StaticResource FluentCardStyle}" Padding="14,10,14,12">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
 
-                    <TextBox x:Name="PlainOutputTextBox"
-                             IsReadOnly="True"
-                             TextWrapping="Wrap"
-                             VerticalScrollBarVisibility="Auto"
-                             BorderThickness="0"
-                             Background="Transparent"
-                             FontSize="14"
-                             Foreground="{StaticResource TextPrimaryBrush}"
-                             Visibility="Collapsed" />
+                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <TextBlock x:Name="OutputTitleText" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <ToggleButton x:Name="MarkdownToggleButton"
+                                              Style="{StaticResource GhostToggleButtonStyle}"
+                                              Padding="8,3"
+                                              Margin="0,0,4,0"
+                                              Click="MarkdownToggleButton_Click" />
+                                <Button x:Name="UseAsInputButton"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Padding="8,3"
+                                        Margin="0,0,6,0"
+                                        Click="UseAsInputButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Viewbox Width="12" Height="12" Margin="0,0,4,0">
+                                            <Path Data="{StaticResource IconArrowUp}"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                        </Viewbox>
+                                        <TextBlock x:Name="UseAsInputLabel" FontSize="12" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="CopyResultButton"
+                                        Style="{StaticResource ActionButtonStyle}"
+                                        Padding="10,4"
+                                        Click="CopyResultButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Viewbox Width="12.5" Height="12.5" Margin="0,0,5,0">
+                                            <Path Data="{StaticResource IconCopy}"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                        </Viewbox>
+                                        <TextBlock x:Name="CopyResultLabel" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
 
-                    <TextBlock x:Name="OutputPlaceholderText"
-                               Foreground="#9CA3AF"
-                               FontSize="13.5"
-                               Margin="4,4,0,0"
-                               IsHitTestVisible="False" />
-                </Grid>
+                        <!-- Optional Reasoning Expander (collapsed by default, never copied) -->
+                        <Expander x:Name="ReasoningExpander"
+                                  Grid.Row="1"
+                                  Style="{StaticResource ModernExpanderStyle}"
+                                  IsExpanded="False"
+                                  Visibility="Collapsed"
+                                  Margin="0,0,0,8">
+                            <TextBox x:Name="ReasoningTextBox"
+                                     IsReadOnly="True"
+                                     TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto"
+                                     MaxHeight="110"
+                                     Padding="10,7"
+                                     Background="{DynamicResource CardSubtleBgBrush}"
+                                     BorderBrush="{DynamicResource BorderBrushLight}"
+                                     BorderThickness="1"
+                                     FontSize="{DynamicResource ReasoningFontSize}"
+                                     Foreground="{DynamicResource TextSecondaryBrush}" />
+                        </Expander>
+
+                        <!-- Output Content -->
+                        <Grid Grid.Row="2">
+                            <FlowDocumentScrollViewer x:Name="MarkdownViewer"
+                                                      VerticalScrollBarVisibility="Auto"
+                                                      IsToolBarVisible="False"
+                                                      BorderThickness="0"
+                                                      Background="Transparent" />
+
+                            <TextBox x:Name="PlainOutputTextBox"
+                                     IsReadOnly="True"
+                                     TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto"
+                                     BorderThickness="0"
+                                     Background="Transparent"
+                                     FontSize="{DynamicResource EditorFontSize}"
+                                     Foreground="{DynamicResource TextPrimaryBrush}"
+                                     Visibility="Collapsed" />
+
+                            <TextBlock x:Name="OutputPlaceholderText"
+                                       Foreground="{DynamicResource TextMutedBrush}"
+                                       FontSize="{DynamicResource PlaceholderFontSize}"
+                                       Margin="4,4,0,0"
+                                       IsHitTestVisible="False" />
+                        </Grid>
+                    </Grid>
+                </Border>
             </Grid>
-        </Border>
+
+            <!-- Collapsible Right History Drawer (docked on wide windows, overlays on narrow windows) -->
+            <Border x:Name="HistoryDrawerBorder"
+                    Grid.Column="1"
+                    Background="{DynamicResource CardBgBrush}"
+                    BorderBrush="{DynamicResource BorderBrushLight}"
+                    BorderThickness="1,0,0,0"
+                    Visibility="Collapsed">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Drawer Header & Search -->
+                    <Border Grid.Row="0"
+                            BorderBrush="{DynamicResource BorderBrushLight}"
+                            BorderThickness="0,0,0,1"
+                            Padding="12,11,10,10">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="HistoryDrawerTitleText"
+                                               FontSize="12.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               VerticalAlignment="Center" />
+                                    <Border Background="{DynamicResource CardSubtleBgBrush}"
+                                            BorderBrush="{DynamicResource BorderBrushLight}"
+                                            BorderThickness="1"
+                                            CornerRadius="9"
+                                            Padding="7,1"
+                                            Margin="7,0,0,0"
+                                            VerticalAlignment="Center">
+                                        <TextBlock x:Name="HistoryCountBadgeText"
+                                                   FontSize="10.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    </Border>
+                                </StackPanel>
+                                <Button x:Name="CloseHistoryDrawerButton"
+                                        Grid.Column="1"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Padding="7,3"
+                                        FontSize="11.5"
+                                        Click="CloseHistoryDrawerButton_Click" />
+                            </Grid>
+
+                            <Grid>
+                                <TextBox x:Name="HistorySearchTextBox"
+                                         Style="{StaticResource ModernTextBoxStyle}"
+                                         FontSize="12"
+                                         Padding="26,5,8,5"
+                                         Background="{DynamicResource CardSubtleBgBrush}"
+                                         TextChanged="HistorySearchTextBox_TextChanged" />
+                                <Viewbox Width="12.5" Height="12.5"
+                                         HorizontalAlignment="Left" VerticalAlignment="Center"
+                                         Margin="9,0,0,0" IsHitTestVisible="False">
+                                    <Path Data="{StaticResource IconSearch}"
+                                          Stroke="{DynamicResource TextMutedBrush}"
+                                          StrokeThickness="2" StrokeStartLineCap="Round" />
+                                </Viewbox>
+                                <TextBlock x:Name="HistorySearchPlaceholder"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           Margin="28,0,8,0"
+                                           VerticalAlignment="Center"
+                                           IsHitTestVisible="False" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- History Cards List -->
+                    <Grid Grid.Row="1">
+                        <ListBox x:Name="HistoryListBox"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Padding="6,6,6,6"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 SelectionChanged="HistoryListBox_SelectionChanged">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="0" />
+                                    <Setter Property="Margin" Value="0,0,0,6" />
+                                    <Setter Property="Cursor" Value="Hand" />
+                                    <EventSetter Event="PreviewMouseLeftButtonDown" Handler="HistoryListBoxItem_PreviewMouseLeftButtonDown" />
+                                    <EventSetter Event="PreviewMouseLeftButtonUp" Handler="HistoryListBoxItem_PreviewMouseLeftButtonUp" />
+                                    <EventSetter Event="KeyDown" Handler="HistoryListBoxItem_KeyDown" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="CardBd"
+                                                        Background="{DynamicResource CardSubtleBgBrush}"
+                                                        BorderBrush="{DynamicResource BorderBrushLight}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="8"
+                                                        Padding="10,8">
+                                                    <ContentPresenter />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="CardBd" Property="Background" Value="{DynamicResource CardBgBrush}" />
+                                                        <Setter TargetName="CardBd" Property="BorderBrush" Value="{DynamicResource BrandSoftBorderBrush}" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="CardBd" Property="Background" Value="{DynamicResource BrandSoftBgBrush}" />
+                                                        <Setter TargetName="CardBd" Property="BorderBrush" Value="{DynamicResource BrandRedBrush}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0"
+                                                    Background="{DynamicResource BrandSoftBgBrush}"
+                                                    BorderBrush="{DynamicResource BrandSoftBorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="9"
+                                                    Padding="7,1">
+                                                <TextBlock Text="{Binding ActionName}"
+                                                           FontSize="10.5" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource BrandRedBrush}"
+                                                           MaxWidth="135"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </Border>
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding TimeLabel}"
+                                                       FontSize="10.5"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                       HorizontalAlignment="Right"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <TextBlock Text="{Binding InputPreview}"
+                                                   FontSize="{DynamicResource HistoryInputFontSize}" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Margin="0,0,0,2" />
+
+                                        <TextBlock Text="{Binding OutputPreview}"
+                                                   FontSize="{DynamicResource HistoryOutputFontSize}"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis" />
+
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
+                                            <Button Content="{Binding CopyButtonLabel}"
+                                                    Tag="{Binding Entry}"
+                                                    Style="{StaticResource GhostButtonStyle}"
+                                                    FontSize="11"
+                                                    Padding="6,2"
+                                                    Margin="0,0,4,0"
+                                                    Click="HistoryItemCopyButton_Click" />
+                                            <Button Content="{Binding DeleteButtonLabel}"
+                                                    Tag="{Binding Entry}"
+                                                    Style="{StaticResource GhostButtonStyle}"
+                                                    FontSize="11"
+                                                    Padding="6,2"
+                                                    Click="HistoryItemDeleteButton_Click" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <TextBlock x:Name="HistoryEmptyText"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   Margin="18,32,18,0"
+                                   VerticalAlignment="Top"
+                                   Visibility="Collapsed" />
+                    </Grid>
+
+                    <!-- Drawer Footer -->
+                    <Border Grid.Row="2"
+                            BorderBrush="{DynamicResource BorderBrushLight}"
+                            BorderThickness="0,1,0,0"
+                            Padding="10,7,10,7">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="HistoryLimitFooterButton"
+                                    Grid.Column="0"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    HorizontalAlignment="Left"
+                                    Padding="4,3"
+                                    FontSize="11"
+                                    Click="HistoryLimitFooterButton_Click" />
+                            <Button x:Name="ClearHistoryButton"
+                                    Grid.Column="1"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Foreground="{DynamicResource BrandRedBrush}"
+                                    Padding="6,3"
+                                    FontSize="11"
+                                    Click="ClearHistoryButton_Click" />
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

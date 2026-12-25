@@ -18,10 +18,30 @@ public enum ProxyProtocol
     Socks5
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum AppThemeMode
+{
+    System,
+    Light,
+    Dark
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum AppFontSizePreset
+{
+    Small,
+    Normal,
+    Large,
+    ExtraLarge
+}
+
 public sealed class AppSettings
 {
     public const string DefaultAvayaBaseUrl = "https://gateway.webai.avaya.com/v1";
     public const string AvayaApiKeyGuideUrl = "https://webai.avaya.com/settings/developer";
+    public const int MinHistoryMaxCount = 0;
+    public const int MaxHistoryMaxCount = 20;
+    public const int DefaultHistoryMaxCount = 20;
 
     public string BaseUrl { get; set; } = DefaultAvayaBaseUrl;
 
@@ -87,6 +107,31 @@ public sealed class AppSettings
 
     public DateTimeOffset? LastUpdateCheckUtc { get; set; }
 
+    /// <summary>
+    /// 界面主题：跟随系统 / 浅色 / 深色
+    /// </summary>
+    public AppThemeMode ThemeMode { get; set; } = AppThemeMode.System;
+
+    /// <summary>
+    /// 字体大小预设：小 / 正常 / 大 / 特大
+    /// </summary>
+    public AppFontSizePreset FontSizePreset { get; set; } = AppFontSizePreset.Normal;
+
+    /// <summary>
+    /// 保留最近 N 次操作历史（范围 0~20，0 表示关闭）
+    /// </summary>
+    public int HistoryMaxCount { get; set; } = DefaultHistoryMaxCount;
+
+    /// <summary>
+    /// True: 使用 Windows DPAPI 本地加密保存历史（跨重启保留）；False: 仅本次会话内存保存
+    /// </summary>
+    public bool PersistHistory { get; set; } = true;
+
+    public static int ClampHistoryMaxCount(int value)
+    {
+        return Math.Clamp(value, MinHistoryMaxCount, MaxHistoryMaxCount);
+    }
+
     public bool IsEnglishUi => string.Equals(UiLanguage, "en-US", StringComparison.OrdinalIgnoreCase);
 
     public bool IsAvayaGateway =>
@@ -141,7 +186,11 @@ public sealed class AppSettings
             UiLanguage = UiLanguage,
             HasCompletedInitialSetup = HasCompletedInitialSetup,
             AutoCheckUpdates = AutoCheckUpdates,
-            LastUpdateCheckUtc = LastUpdateCheckUtc
+            LastUpdateCheckUtc = LastUpdateCheckUtc,
+            ThemeMode = ThemeMode,
+            FontSizePreset = FontSizePreset,
+            HistoryMaxCount = ClampHistoryMaxCount(HistoryMaxCount),
+            PersistHistory = PersistHistory
         };
     }
 

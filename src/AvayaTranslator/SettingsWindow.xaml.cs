@@ -14,13 +14,19 @@ public partial class SettingsWindow : Window
 {
     private readonly OpenAiCompatibleClient _aiClient;
     private readonly UpdateService _updateService;
+    private readonly HistoryService _historyService;
     private readonly string _currentVersion;
     private readonly ObservableCollection<TextAction> _editableActions;
     private readonly string _originalLanguage;
+    private readonly AppThemeMode _originalThemeMode;
+    private readonly AppFontSizePreset _originalFontSizePreset;
     private CancellationTokenSource? _testCts;
     private CancellationTokenSource? _updateCts;
     private bool _suppressActionEditorEvents;
     private bool _suppressLanguageEvent;
+    private bool _suppressThemeEvent;
+    private bool _suppressFontSizeEvent;
+    private bool _suppressHistoryCountEvent;
 
     public AppSettings UpdatedSettings { get; private set; }
     public List<TextAction> UpdatedActions { get; private set; }
@@ -31,23 +37,28 @@ public partial class SettingsWindow : Window
         List<TextAction> currentActions,
         OpenAiCompatibleClient aiClient,
         UpdateService updateService,
+        HistoryService historyService,
         string currentVersion,
-        int initialTabIndex = 0)
+        int initialSectionIndex = 0)
     {
         InitializeComponent();
 
         _aiClient = aiClient;
         _updateService = updateService;
+        _historyService = historyService;
         _currentVersion = currentVersion;
         _originalLanguage = currentSettings.UiLanguage;
+        _originalThemeMode = currentSettings.ThemeMode;
+        _originalFontSizePreset = currentSettings.FontSizePreset;
         UpdatedSettings = currentSettings.Clone();
         UpdatedActions = currentActions.Select(a => a.Clone()).ToList();
         _editableActions = new ObservableCollection<TextAction>(UpdatedActions);
 
-        MainTabControl.SelectedIndex = Math.Clamp(initialTabIndex, 0, 1);
+        ThemeService.ApplyWindowChrome(this);
 
         LoadSettingsIntoControls(UpdatedSettings);
         ApplyLocalization();
+        SelectSection(Math.Clamp(initialSectionIndex, 0, 4));
 
         ActionsListBox.ItemsSource = _editableActions;
         if (_editableActions.Count > 0)
@@ -60,11 +71,57 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void Window_SourceInitialized(object? sender, EventArgs e)
+    {
+        ThemeService.ApplyWindowChrome(this);
+    }
+
+    private void SelectSection(int index)
+    {
+        NavConnectionRadio.IsChecked = index == 0;
+        NavProxyRadio.IsChecked = index == 1;
+        NavActionsRadio.IsChecked = index == 2;
+        NavGeneralRadio.IsChecked = index == 3;
+        NavUpdatesRadio.IsChecked = index == 4;
+
+        UpdateVisiblePanel(index);
+    }
+
+    private void NavRadio_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is RadioButton { Tag: string tag } && int.TryParse(tag, out var idx))
+        {
+            UpdateVisiblePanel(idx);
+        }
+    }
+
+    private void UpdateVisiblePanel(int index)
+    {
+        if (PanelConnection is null) return;
+        PanelConnection.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PanelProxy.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
+        PanelActions.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+        PanelGeneral.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
+        PanelUpdates.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void ApplyLocalization()
     {
         Title = L.Get("Settings.Title");
-        ConnectionTabItem.Header = L.Get("Settings.TabConnection");
-        ActionsTabItem.Header = L.Get("Settings.TabActions");
+        SidebarHeaderText.Text = L.Get("Settings.SidebarHeader");
+        SidebarVersionText.Text = $"v{_currentVersion}";
+
+        NavConnectionRadio.Content = L.Get("Settings.NavConnection");
+        NavProxyRadio.Content = L.Get("Settings.NavProxy");
+        NavActionsRadio.Content = L.Get("Settings.NavActions");
+        NavGeneralRadio.Content = L.Get("Settings.NavGeneral");
+        NavUpdatesRadio.Content = L.Get("Settings.NavUpdates");
+
+        HeadingConnectionText.Text = L.Get("Settings.NavConnection");
+        HeadingProxyText.Text = L.Get("Settings.NavProxy");
+        HeadingActionsText.Text = L.Get("Settings.NavActions");
+        HeadingGeneralText.Text = L.Get("Settings.NavGeneral");
+        HeadingUpdatesText.Text = L.Get("Settings.NavUpdates");
 
         SectionAiTitle.Text = L.Get("Settings.SectionAi");
         UseAvayaDefaultButton.Content = L.Get("Settings.UseAvayaDefault");
@@ -87,13 +144,33 @@ public partial class SettingsWindow : Window
         ProxyPasswordBox.ToolTip = L.Get("Settings.ProxyPassTip");
         BypassLocalCheckBox.Content = L.Get("Settings.BypassLocal");
 
-        SectionGeneralTitle.Text = L.Get("Settings.SectionGeneral");
+        ThemeLabel.Text = L.Get("Settings.ThemeLabel");
+        ThemeDescText.Text = L.Get("Settings.ThemeDesc");
+        ThemeLightRadio.Content = L.Get("Settings.ThemeLight");
+        ThemeSystemRadio.Content = L.Get("Settings.ThemeSystem");
+        ThemeDarkRadio.Content = L.Get("Settings.ThemeDark");
+        FontSizeLabel.Text = L.Get("Settings.FontSizeLabel");
+        FontSizeDescText.Text = L.Get("Settings.FontSizeDesc");
+        FontSmallRadio.Content = L.Get("Settings.FontSizeSmall");
+        FontNormalRadio.Content = L.Get("Settings.FontSizeNormal");
+        FontLargeRadio.Content = L.Get("Settings.FontSizeLarge");
+        FontExtraLargeRadio.Content = L.Get("Settings.FontSizeExtraLarge");
         LanguageLabel.Text = L.Get("Settings.Language");
+
+        SectionHistoryTitle.Text = L.Get("Settings.SectionHistory");
+        HistoryMaxCountLabel.Text = L.Get("Settings.HistoryMaxCount");
+        HistoryMaxCountHint.Text = L.Get("Settings.HistoryMaxCountHint");
+        PersistHistoryCheckBox.Content = L.Get("Settings.HistoryPersist");
+        ClearHistorySettingsButton.Content = L.Get("Settings.HistoryClearNow");
+        UpdateHistoryCountText();
+
+        SectionGeneralTitle.Text = L.Get("Settings.SectionGeneral");
         MinimizeToTrayCheckBox.Content = L.Get("Settings.MinimizeToTray");
         GlobalHotKeyCheckBox.Content = L.Get("Settings.EnableHotKey");
         HotKeyHintText.Text = L.Get("Settings.HotKeyHint");
         AutoClipboardCheckBox.Content = L.Get("Settings.AutoClipboard");
         AutoStartCheckBox.Content = L.Get("Settings.AutoStart");
+
         AutoCheckUpdatesCheckBox.Content = L.Get("Settings.AutoCheckUpdates");
         CurrentVersionText.Text = L.Format("Settings.CurrentVersion", _currentVersion);
         CheckUpdatesButton.Content = L.Get("Settings.CheckUpdatesNow");
@@ -144,9 +221,25 @@ public partial class SettingsWindow : Window
         ProxyPasswordBox.Password = s.ProxyPassword;
         BypassLocalCheckBox.IsChecked = s.BypassProxyOnLocal;
 
+        _suppressThemeEvent = true;
+        ThemeLightRadio.IsChecked = s.ThemeMode == AppThemeMode.Light;
+        ThemeSystemRadio.IsChecked = s.ThemeMode == AppThemeMode.System;
+        ThemeDarkRadio.IsChecked = s.ThemeMode == AppThemeMode.Dark;
+        _suppressThemeEvent = false;
+
+        _suppressFontSizeEvent = true;
+        FontSmallRadio.IsChecked = s.FontSizePreset == AppFontSizePreset.Small;
+        FontNormalRadio.IsChecked = s.FontSizePreset == AppFontSizePreset.Normal;
+        FontLargeRadio.IsChecked = s.FontSizePreset == AppFontSizePreset.Large;
+        FontExtraLargeRadio.IsChecked = s.FontSizePreset == AppFontSizePreset.ExtraLarge;
+        _suppressFontSizeEvent = false;
+
         _suppressLanguageEvent = true;
         LanguageComboBox.SelectedIndex = string.Equals(s.UiLanguage, L.EnUs, StringComparison.OrdinalIgnoreCase) ? 1 : 0;
         _suppressLanguageEvent = false;
+
+        SetHistoryCountValue(AppSettings.ClampHistoryMaxCount(s.HistoryMaxCount));
+        PersistHistoryCheckBox.IsChecked = s.PersistHistory;
 
         MinimizeToTrayCheckBox.IsChecked = s.MinimizeToTray;
         GlobalHotKeyCheckBox.IsChecked = s.GlobalHotKeyEnabled;
@@ -196,7 +289,18 @@ public partial class SettingsWindow : Window
         s.ProxyPassword = ProxyPasswordBox.Password;
         s.BypassProxyOnLocal = BypassLocalCheckBox.IsChecked == true;
 
+        s.ThemeMode = ThemeLightRadio.IsChecked == true
+            ? AppThemeMode.Light
+            : ThemeDarkRadio.IsChecked == true
+                ? AppThemeMode.Dark
+                : AppThemeMode.System;
+
+        s.FontSizePreset = GetSelectedFontSizePreset();
+
         s.UiLanguage = LanguageComboBox.SelectedIndex == 1 ? L.EnUs : L.ZhCn;
+        s.HistoryMaxCount = GetCurrentHistoryCountValue();
+        s.PersistHistory = PersistHistoryCheckBox.IsChecked == true;
+
         s.MinimizeToTray = MinimizeToTrayCheckBox.IsChecked == true;
         s.GlobalHotKeyEnabled = GlobalHotKeyCheckBox.IsChecked == true;
         s.GlobalHotKey = HotKeyRecorderTextBox.Text.Trim();
@@ -207,12 +311,144 @@ public partial class SettingsWindow : Window
         return s;
     }
 
+    private void ThemeRadio_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressThemeEvent) return;
+        var mode = ThemeLightRadio.IsChecked == true
+            ? AppThemeMode.Light
+            : ThemeDarkRadio.IsChecked == true
+                ? AppThemeMode.Dark
+                : AppThemeMode.System;
+        ThemeService.ApplyTheme(mode);
+    }
+
+    private AppFontSizePreset GetSelectedFontSizePreset()
+    {
+        if (FontSmallRadio.IsChecked == true) return AppFontSizePreset.Small;
+        if (FontLargeRadio.IsChecked == true) return AppFontSizePreset.Large;
+        if (FontExtraLargeRadio.IsChecked == true) return AppFontSizePreset.ExtraLarge;
+        return AppFontSizePreset.Normal;
+    }
+
+    private void FontSizeRadio_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressFontSizeEvent) return;
+        ThemeService.ApplyFontSize(GetSelectedFontSizePreset());
+    }
+
     private void LanguageComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressLanguageEvent) return;
         var selectedLang = LanguageComboBox.SelectedIndex == 1 ? L.EnUs : L.ZhCn;
         L.SetLanguage(selectedLang);
         ApplyLocalization();
+    }
+
+    private int GetCurrentHistoryCountValue()
+    {
+        if (int.TryParse(HistoryMaxCountTextBox.Text.Trim(), out var parsed))
+        {
+            return AppSettings.ClampHistoryMaxCount(parsed);
+        }
+
+        return AppSettings.DefaultHistoryMaxCount;
+    }
+
+    private void SetHistoryCountValue(int value)
+    {
+        var clamped = AppSettings.ClampHistoryMaxCount(value);
+        _suppressHistoryCountEvent = true;
+        try
+        {
+            HistoryMaxCountTextBox.Text = clamped.ToString();
+            HistoryMaxCountTextBox.CaretIndex = HistoryMaxCountTextBox.Text.Length;
+            HistoryDecButton.IsEnabled = clamped > AppSettings.MinHistoryMaxCount;
+            HistoryIncButton.IsEnabled = clamped < AppSettings.MaxHistoryMaxCount;
+        }
+        finally
+        {
+            _suppressHistoryCountEvent = false;
+        }
+    }
+
+    private void HistoryDecButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetHistoryCountValue(GetCurrentHistoryCountValue() - 1);
+    }
+
+    private void HistoryIncButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetHistoryCountValue(GetCurrentHistoryCountValue() + 1);
+    }
+
+    private void HistoryMaxCountTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_suppressHistoryCountEvent) return;
+        var raw = HistoryMaxCountTextBox.Text.Trim();
+        if (string.IsNullOrEmpty(raw))
+        {
+            return;
+        }
+
+        if (int.TryParse(raw, out var val))
+        {
+            var clamped = AppSettings.ClampHistoryMaxCount(val);
+            if (clamped != val)
+            {
+                SetHistoryCountValue(clamped);
+            }
+            else
+            {
+                HistoryDecButton.IsEnabled = clamped > AppSettings.MinHistoryMaxCount;
+                HistoryIncButton.IsEnabled = clamped < AppSettings.MaxHistoryMaxCount;
+            }
+        }
+        else
+        {
+            SetHistoryCountValue(AppSettings.DefaultHistoryMaxCount);
+        }
+    }
+
+    private void UpdateHistoryCountText()
+    {
+        var count = _historyService.Count;
+        HistoryCountNowText.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
+        HistoryCountNowText.Text = L.Format("Settings.HistoryCountNow", count);
+        ClearHistorySettingsButton.IsEnabled = count > 0;
+    }
+
+    private async void ClearHistorySettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var count = _historyService.Count;
+        if (count == 0) return;
+
+        var confirm = MessageBox.Show(
+            this,
+            L.Format("Main.HistoryClearConfirmBody", count),
+            L.Get("Main.HistoryClearConfirmTitle"),
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        ClearHistorySettingsButton.IsEnabled = false;
+        var res = await _historyService.ClearAsync(deleteDiskFile: true);
+        UpdateHistoryCountText();
+        if (res.Success)
+        {
+            HistoryCountNowText.SetResourceReference(TextBlock.ForegroundProperty, "SuccessFgBrush");
+            HistoryCountNowText.Text = L.Get("Settings.HistoryCleared");
+        }
+        else
+        {
+            var msg = L.Format("Main.HistoryClearFailed", res.ErrorMessage ?? string.Empty);
+            HistoryCountNowText.SetResourceReference(TextBlock.ForegroundProperty, "BrandRedBrush");
+            HistoryCountNowText.Text = msg;
+            MessageBox.Show(this, msg, L.Get("Main.HistoryClearConfirmTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void UseAvayaDefaultButton_Click(object sender, RoutedEventArgs e)
@@ -250,12 +486,12 @@ public partial class SettingsWindow : Window
         {
             var resolved = OpenAiCompatibleClient.NormalizeChatCompletionsUrl(BaseUrlTextBox.Text, L.IsEnglish);
             ResolvedUrlPreviewText.Text = L.Format("Settings.ResolvedUrl", resolved);
-            ResolvedUrlPreviewText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+            ResolvedUrlPreviewText.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
         }
         catch (OpenAiClientException ex)
         {
             ResolvedUrlPreviewText.Text = ex.Message;
-            ResolvedUrlPreviewText.Foreground = (Brush)FindResource("BrandRedBrush");
+            ResolvedUrlPreviewText.SetResourceReference(TextBlock.ForegroundProperty, "BrandRedBrush");
         }
     }
 
@@ -299,16 +535,16 @@ public partial class SettingsWindow : Window
         var candidate = BuildSettingsFromControls();
         TestConnectionButton.IsEnabled = false;
         TestResultText.Visibility = Visibility.Visible;
-        TestResultText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+        TestResultText.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
         TestResultText.Text = L.Get("Settings.Testing");
 
         try
         {
             var result = await _aiClient.TestConnectionAndListModelsAsync(candidate, _testCts.Token);
             TestResultText.Text = result.Message;
-            TestResultText.Foreground = result.Success
-                ? new SolidColorBrush(Color.FromRgb(0x15, 0x80, 0x3D))
-                : (Brush)FindResource("BrandRedBrush");
+            TestResultText.SetResourceReference(
+                TextBlock.ForegroundProperty,
+                result.Success ? "SuccessFgBrush" : "BrandRedBrush");
 
             if (result.Models.Count > 0)
             {
@@ -341,7 +577,7 @@ public partial class SettingsWindow : Window
         }
     }
 
-    // --- Tab 2: Actions Management ---
+    // --- Actions Management ---
 
     private void ActionsListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -470,7 +706,7 @@ public partial class SettingsWindow : Window
         }
         catch (OpenAiClientException ex)
         {
-            MainTabControl.SelectedIndex = 0;
+            SelectSection(0);
             MessageBox.Show(this, ex.Message, L.Get("Settings.ValidationTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -483,7 +719,7 @@ public partial class SettingsWindow : Window
             }
             catch (Exception ex)
             {
-                MainTabControl.SelectedIndex = 0;
+                SelectSection(1);
                 MessageBox.Show(this, ex.Message, L.Get("Settings.ProxyValidationTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -492,7 +728,7 @@ public partial class SettingsWindow : Window
         if (candidate.GlobalHotKeyEnabled &&
             !GlobalHotKeyManager.TryParseHotKey(candidate.GlobalHotKey, out _, out _))
         {
-            MainTabControl.SelectedIndex = 0;
+            SelectSection(3);
             MessageBox.Show(this, L.Get("Settings.HotKeyInvalid"), L.Get("Settings.HotKeyValidationTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -509,7 +745,7 @@ public partial class SettingsWindow : Window
 
         if (cleanedActions.Count == 0)
         {
-            MainTabControl.SelectedIndex = 1;
+            SelectSection(2);
             MessageBox.Show(this, L.Get("Settings.ActionEmptyError"), L.Get("Settings.ActionValidationTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -535,16 +771,16 @@ public partial class SettingsWindow : Window
         CheckUpdatesButton.IsEnabled = false;
         ViewUpdateButton.Visibility = Visibility.Collapsed;
         UpdateStatusText.Visibility = Visibility.Visible;
-        UpdateStatusText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+        UpdateStatusText.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
         UpdateStatusText.Text = L.Get("Main.CheckingUpdates");
 
         try
         {
             var result = await _updateService.CheckForUpdatesAsync(candidate, _currentVersion, _updateCts.Token);
             UpdateStatusText.Text = result.Message;
-            UpdateStatusText.Foreground = result.Success
-                ? new SolidColorBrush(Color.FromRgb(0x15, 0x80, 0x3D))
-                : (Brush)FindResource("BrandRedBrush");
+            UpdateStatusText.SetResourceReference(
+                TextBlock.ForegroundProperty,
+                result.Success ? "SuccessFgBrush" : "BrandRedBrush");
 
             if (result.Success)
             {
@@ -579,7 +815,6 @@ public partial class SettingsWindow : Window
     {
         _testCts?.Cancel();
         _updateCts?.Cancel();
-        L.SetLanguage(_originalLanguage);
         DialogResult = false;
     }
 
@@ -588,6 +823,8 @@ public partial class SettingsWindow : Window
         if (DialogResult != true)
         {
             L.SetLanguage(_originalLanguage);
+            ThemeService.ApplyTheme(_originalThemeMode);
+            ThemeService.ApplyFontSize(_originalFontSizePreset);
         }
 
         _testCts?.Cancel();

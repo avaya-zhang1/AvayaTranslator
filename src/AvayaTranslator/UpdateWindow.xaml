@@ -8,7 +8,7 @@
         MinWidth="480"
         MinHeight="380"
         WindowStartupLocation="CenterOwner"
-        Background="{StaticResource CanvasBgBrush}"
+        Background="{DynamicResource CanvasBgBrush}"
         FontFamily="{StaticResource AppFontFamily}">
 
     <Grid Margin="18,16,18,16">
@@ -23,20 +23,19 @@
         <!-- Header -->
         <StackPanel Grid.Row="0" Margin="0,0,0,12">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
-                <Border Width="24" Height="24" CornerRadius="6" Background="#16A34A" Margin="0,0,8,0">
+                <Border Width="26" Height="26" CornerRadius="7" Background="{DynamicResource SuccessFgBrush}" Margin="0,0,9,0">
                     <TextBlock Text="↑" Foreground="White" FontWeight="Bold" FontSize="14"
                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
                 <TextBlock x:Name="HeadingText" FontSize="16" FontWeight="SemiBold"
-                           Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                           Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
             </StackPanel>
             <TextBlock x:Name="VersionCompareText" FontSize="12.5"
-                       Foreground="{StaticResource TextSecondaryBrush}" />
+                       Foreground="{DynamicResource TextSecondaryBrush}" />
         </StackPanel>
 
         <!-- Release Notes Card -->
-        <Border Grid.Row="1" Background="White" BorderBrush="{StaticResource BorderBrushLight}"
-                BorderThickness="1" CornerRadius="8" Padding="4" Margin="0,0,0,12">
+        <Border Grid.Row="1" Style="{StaticResource FluentCardStyle}" Padding="10,8" Margin="0,0,0,12">
             <FlowDocumentScrollViewer x:Name="NotesViewer"
                                       VerticalScrollBarVisibility="Auto"
                                       IsToolBarVisible="False"
@@ -51,18 +50,19 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <TextBlock x:Name="PackageLabel" Grid.Column="0" VerticalAlignment="Center"
-                       Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,10,0" />
-            <ComboBox x:Name="AssetComboBox" Grid.Column="1" Height="32"
+                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,10,0" />
+            <ComboBox x:Name="AssetComboBox" Grid.Column="1" Height="34"
                       VerticalContentAlignment="Center" FontSize="13" />
         </Grid>
 
         <!-- Progress & Status -->
         <StackPanel Grid.Row="3" Margin="0,0,0,12">
-            <ProgressBar x:Name="DownloadProgressBar" Height="7" Minimum="0" Maximum="100"
-                         Foreground="{StaticResource BrandRedBrush}" Background="#E5E7EB"
-                         BorderThickness="0" Visibility="Collapsed" Margin="0,0,0,6" />
+            <ProgressBar x:Name="DownloadProgressBar"
+                         Style="{StaticResource ModernProgressBarStyle}"
+                         Minimum="0" Maximum="100"
+                         Visibility="Collapsed" Margin="0,0,0,6" />
             <TextBlock x:Name="StatusText" FontSize="12.5" TextWrapping="Wrap"
-                       Foreground="{StaticResource TextSecondaryBrush}" Visibility="Collapsed" />
+                       Foreground="{DynamicResource TextSecondaryBrush}" Visibility="Collapsed" />
         </StackPanel>
 
         <!-- Footer Buttons -->

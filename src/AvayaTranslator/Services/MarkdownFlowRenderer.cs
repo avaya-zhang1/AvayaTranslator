@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Media;
+using AvayaTranslator.Core.Models;
 
 namespace AvayaTranslator.Services;
 
@@ -12,25 +13,54 @@ namespace AvayaTranslator.Services;
 /// </summary>
 public static partial class MarkdownFlowRenderer
 {
-    private static readonly FontFamily UiFont = new("Segoe UI, Microsoft YaHei UI");
+    private static readonly FontFamily UiFont = new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
     private static readonly FontFamily CodeFont = new("Cascadia Mono, Consolas, Courier New");
-    private static readonly Brush TextBrush = CreateFrozenBrush(0x1F, 0x29, 0x37);
-    private static readonly Brush HeadingBrush = CreateFrozenBrush(0x11, 0x18, 0x27);
-    private static readonly Brush CodeBgBrush = CreateFrozenBrush(0xF3, 0xF4, 0xF6);
-    private static readonly Brush CodeBorderBrush = CreateFrozenBrush(0xE5, 0xE7, 0xEB);
-    private static readonly Brush CodeTextBrush = CreateFrozenBrush(0xB9, 0x1C, 0x1C);
-    private static readonly Brush QuoteBorderBrush = CreateFrozenBrush(0xD1, 0xD5, 0xDB);
-    private static readonly Brush QuoteTextBrush = CreateFrozenBrush(0x4B, 0x55, 0x63);
 
-    public static FlowDocument Render(string? markdown)
+    // Light palette
+    private static readonly Brush LightTextBrush = CreateFrozenBrush(0x18, 0x18, 0x1B);
+    private static readonly Brush LightHeadingBrush = CreateFrozenBrush(0x0F, 0x17, 0x2A);
+    private static readonly Brush LightCodeBgBrush = CreateFrozenBrush(0xF1, 0xF5, 0xF9);
+    private static readonly Brush LightCodeBorderBrush = CreateFrozenBrush(0xE2, 0xE8, 0xF0);
+    private static readonly Brush LightCodeTextBrush = CreateFrozenBrush(0xB9, 0x1C, 0x1C);
+    private static readonly Brush LightQuoteBorderBrush = CreateFrozenBrush(0xDA, 0x29, 0x1C);
+    private static readonly Brush LightQuoteBgBrush = CreateFrozenBrush(0xF8, 0xFA, 0xFC);
+    private static readonly Brush LightQuoteTextBrush = CreateFrozenBrush(0x47, 0x55, 0x69);
+
+    // Dark palette
+    private static readonly Brush DarkTextBrush = CreateFrozenBrush(0xF3, 0xF4, 0xF6);
+    private static readonly Brush DarkHeadingBrush = CreateFrozenBrush(0xFF, 0xFF, 0xFF);
+    private static readonly Brush DarkCodeBgBrush = CreateFrozenBrush(0x1E, 0x21, 0x26);
+    private static readonly Brush DarkCodeBorderBrush = CreateFrozenBrush(0x36, 0x3B, 0x44);
+    private static readonly Brush DarkCodeTextBrush = CreateFrozenBrush(0xFC, 0xA5, 0xA5);
+    private static readonly Brush DarkQuoteBorderBrush = CreateFrozenBrush(0xEF, 0x44, 0x44);
+    private static readonly Brush DarkQuoteBgBrush = CreateFrozenBrush(0x2D, 0x31, 0x38);
+    private static readonly Brush DarkQuoteTextBrush = CreateFrozenBrush(0xCB, 0xD5, 0xE1);
+
+    private readonly record struct Palette(
+        Brush Text,
+        Brush Heading,
+        Brush CodeBg,
+        Brush CodeBorder,
+        Brush CodeText,
+        Brush QuoteBorder,
+        Brush QuoteBg,
+        Brush QuoteText);
+
+    public static FlowDocument Render(string? markdown, bool? isDark = null, AppFontSizePreset? fontSizePreset = null)
     {
+        var dark = isDark ?? ThemeService.IsDark;
+        var metrics = ThemeService.GetFontMetrics(fontSizePreset ?? ThemeService.CurrentFontSizePreset);
+        var p = dark
+            ? new Palette(DarkTextBrush, DarkHeadingBrush, DarkCodeBgBrush, DarkCodeBorderBrush, DarkCodeTextBrush, DarkQuoteBorderBrush, DarkQuoteBgBrush, DarkQuoteTextBrush)
+            : new Palette(LightTextBrush, LightHeadingBrush, LightCodeBgBrush, LightCodeBorderBrush, LightCodeTextBrush, LightQuoteBorderBrush, LightQuoteBgBrush, LightQuoteTextBrush);
+
         var doc = new FlowDocument
         {
             FontFamily = UiFont,
-            FontSize = 14,
-            Foreground = TextBrush,
-            PagePadding = new Thickness(12, 10, 12, 10),
-            LineHeight = 23
+            FontSize = metrics.Editor,
+            Foreground = p.Text,
+            PagePadding = new Thickness(6, 4, 6, 6),
+            LineHeight = metrics.LineHeight
         };
 
         if (string.IsNullOrEmpty(markdown))
@@ -70,13 +100,14 @@ public static partial class MarkdownFlowRenderer
                 var codePara = new Paragraph(new Run(sb.ToString()))
                 {
                     FontFamily = CodeFont,
-                    FontSize = 13,
-                    Background = CodeBgBrush,
-                    BorderBrush = CodeBorderBrush,
+                    FontSize = metrics.Code,
+                    Foreground = p.Text,
+                    Background = p.CodeBg,
+                    BorderBrush = p.CodeBorder,
                     BorderThickness = new Thickness(1),
-                    Padding = new Thickness(10, 8, 10, 8),
+                    Padding = new Thickness(11, 8, 11, 8),
                     Margin = new Thickness(0, 4, 0, 8),
-                    LineHeight = 20
+                    LineHeight = metrics.Code + 7
                 };
                 doc.Blocks.Add(codePara);
                 continue;
@@ -88,15 +119,15 @@ public static partial class MarkdownFlowRenderer
             {
                 var level = headingMatch.Groups[1].Value.Length;
                 var headingText = headingMatch.Groups[2].Value.Trim();
-                var p = new Paragraph
+                var hp = new Paragraph
                 {
-                    Foreground = HeadingBrush,
+                    Foreground = p.Heading,
                     FontWeight = FontWeights.SemiBold,
-                    FontSize = level switch { 1 => 18, 2 => 16, _ => 14.5 },
+                    FontSize = level switch { 1 => metrics.Heading1, 2 => metrics.Heading2, _ => metrics.Heading3 },
                     Margin = new Thickness(0, level == 1 ? 8 : 6, 0, 4)
                 };
-                AppendInlines(p.Inlines, headingText);
-                doc.Blocks.Add(p);
+                AppendInlines(hp.Inlines, headingText, p, metrics.Code);
+                doc.Blocks.Add(hp);
                 i++;
                 continue;
             }
@@ -106,11 +137,12 @@ public static partial class MarkdownFlowRenderer
             {
                 var quotePara = new Paragraph
                 {
-                    Foreground = QuoteTextBrush,
-                    BorderBrush = QuoteBorderBrush,
+                    Foreground = p.QuoteText,
+                    Background = p.QuoteBg,
+                    BorderBrush = p.QuoteBorder,
                     BorderThickness = new Thickness(3, 0, 0, 0),
-                    Padding = new Thickness(10, 2, 0, 2),
-                    Margin = new Thickness(0, 2, 0, 6)
+                    Padding = new Thickness(11, 6, 10, 6),
+                    Margin = new Thickness(0, 4, 0, 8)
                 };
 
                 var first = true;
@@ -120,7 +152,7 @@ public static partial class MarkdownFlowRenderer
                     if (!qt.StartsWith('>')) break;
                     if (!first) quotePara.Inlines.Add(new LineBreak());
                     var content = qt.Length > 1 ? qt[1..].TrimStart() : string.Empty;
-                    AppendInlines(quotePara.Inlines, content);
+                    AppendInlines(quotePara.Inlines, content, p, metrics.Code);
                     first = false;
                     i++;
                 }
@@ -144,7 +176,7 @@ public static partial class MarkdownFlowRenderer
                     var m = BulletRegex().Match(lines[i].TrimStart());
                     if (!m.Success) break;
                     var itemPara = new Paragraph { Margin = new Thickness(0, 1, 0, 3) };
-                    AppendInlines(itemPara.Inlines, m.Groups[1].Value);
+                    AppendInlines(itemPara.Inlines, m.Groups[1].Value, p, metrics.Code);
                     list.ListItems.Add(new ListItem(itemPara));
                     i++;
                 }
@@ -168,7 +200,7 @@ public static partial class MarkdownFlowRenderer
                     var m = OrderedRegex().Match(lines[i].TrimStart());
                     if (!m.Success) break;
                     var itemPara = new Paragraph { Margin = new Thickness(0, 1, 0, 3) };
-                    AppendInlines(itemPara.Inlines, m.Groups[1].Value);
+                    AppendInlines(itemPara.Inlines, m.Groups[1].Value, p, metrics.Code);
                     list.ListItems.Add(new ListItem(itemPara));
                     i++;
                 }
@@ -196,7 +228,7 @@ public static partial class MarkdownFlowRenderer
                 }
 
                 if (!firstLine) para.Inlines.Add(new LineBreak());
-                AppendInlines(para.Inlines, curr);
+                AppendInlines(para.Inlines, curr, p, metrics.Code);
                 firstLine = false;
                 i++;
             }
@@ -207,7 +239,7 @@ public static partial class MarkdownFlowRenderer
         return doc;
     }
 
-    private static void AppendInlines(InlineCollection inlines, string text)
+    private static void AppendInlines(InlineCollection inlines, string text, Palette p, double codeFontSize)
     {
         var lastIndex = 0;
         foreach (Match match in InlineTokenRegex().Matches(text))
@@ -222,9 +254,9 @@ public static partial class MarkdownFlowRenderer
                 inlines.Add(new Run(match.Groups["code"].Value)
                 {
                     FontFamily = CodeFont,
-                    FontSize = 13,
-                    Background = CodeBgBrush,
-                    Foreground = CodeTextBrush
+                    FontSize = codeFontSize,
+                    Background = p.CodeBg,
+                    Foreground = p.CodeText
                 });
             }
             else if (match.Groups["bold"].Success)

@@ -3,276 +3,288 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Settings - Avaya Translator"
         Icon="Assets/app.ico"
-        Width="790"
-        Height="640"
-        MinWidth="680"
+        Width="840"
+        Height="630"
+        MinWidth="700"
         MinHeight="520"
         WindowStartupLocation="CenterOwner"
-        Background="{StaticResource CanvasBgBrush}"
-        FontFamily="{StaticResource AppFontFamily}">
+        Background="{DynamicResource CanvasBgBrush}"
+        FontFamily="{StaticResource AppFontFamily}"
+        SourceInitialized="Window_SourceInitialized">
 
-    <Grid Margin="14">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="196" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-        <TabControl x:Name="MainTabControl" Grid.Row="0" Background="Transparent" BorderThickness="0">
-            <!-- Tab 1: Connection, Proxy & General -->
-            <TabItem x:Name="ConnectionTabItem" Padding="14,6" FontSize="13.5">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,8,4,4">
-                    <StackPanel>
-                        <!-- AI Model Settings -->
-                        <Border Background="White" BorderBrush="{StaticResource BorderBrushLight}"
-                                BorderThickness="1" CornerRadius="8" Padding="16,14" Margin="0,0,0,12">
-                            <StackPanel>
-                                <Grid Margin="0,0,0,12">
+        <!-- Left Navigation Rail -->
+        <Border Grid.Column="0"
+                Background="{DynamicResource NavBgBrush}"
+                BorderBrush="{DynamicResource BorderBrushLight}"
+                BorderThickness="0,0,1,0"
+                Padding="12,18,12,16">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <TextBlock x:Name="SidebarHeaderText"
+                           Grid.Row="0"
+                           FontSize="11"
+                           FontWeight="Bold"
+                           Foreground="{DynamicResource TextMutedBrush}"
+                           Margin="10,0,0,12" />
+
+                <StackPanel Grid.Row="1">
+                    <RadioButton x:Name="NavConnectionRadio"
+                                 GroupName="SettingsNav"
+                                 Style="{StaticResource SidebarNavRadioStyle}"
+                                 Tag="0"
+                                 Checked="NavRadio_Checked" />
+                    <RadioButton x:Name="NavProxyRadio"
+                                 GroupName="SettingsNav"
+                                 Style="{StaticResource SidebarNavRadioStyle}"
+                                 Tag="1"
+                                 Checked="NavRadio_Checked" />
+                    <RadioButton x:Name="NavActionsRadio"
+                                 GroupName="SettingsNav"
+                                 Style="{StaticResource SidebarNavRadioStyle}"
+                                 Tag="2"
+                                 Checked="NavRadio_Checked" />
+                    <RadioButton x:Name="NavGeneralRadio"
+                                 GroupName="SettingsNav"
+                                 Style="{StaticResource SidebarNavRadioStyle}"
+                                 Tag="3"
+                                 Checked="NavRadio_Checked" />
+                    <RadioButton x:Name="NavUpdatesRadio"
+                                 GroupName="SettingsNav"
+                                 Style="{StaticResource SidebarNavRadioStyle}"
+                                 Tag="4"
+                                 Checked="NavRadio_Checked" />
+                </StackPanel>
+
+                <TextBlock x:Name="SidebarVersionText"
+                           Grid.Row="2"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource TextMutedBrush}"
+                           Margin="10,0,0,0" />
+            </Grid>
+        </Border>
+
+        <!-- Right Content + Footer -->
+        <Grid Grid.Column="1" Margin="20,18,20,16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Section 0: Connection & AI Model -->
+            <ScrollViewer x:Name="PanelConnection" Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
+                <StackPanel>
+                    <TextBlock x:Name="HeadingConnectionText" FontSize="18" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,14" />
+
+                    <Border Style="{StaticResource FluentCardStyle}" Padding="18,16">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="SectionAiTitle" Grid.Column="0" FontSize="13.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"
+                                           TextWrapping="Wrap" Margin="0,0,12,0" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                                    <Button x:Name="UseAvayaDefaultButton"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            Padding="8,4" Margin="0,0,4,0"
+                                            Click="UseAvayaDefaultButton_Click" />
+                                    <Button x:Name="GetAvayaKeyButton"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            Foreground="{DynamicResource BrandRedBrush}"
+                                            Padding="8,4"
+                                            Click="GetAvayaKeyButton_Click" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="120" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <TextBlock x:Name="BaseUrlLabel" Grid.Row="0" Grid.Column="0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,8,10" />
+                                <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,12">
+                                    <TextBox x:Name="BaseUrlTextBox" Style="{StaticResource ModernTextBoxStyle}"
+                                             TextChanged="BaseUrlTextBox_TextChanged" />
+                                    <TextBlock x:Name="ResolvedUrlPreviewText" FontSize="11.5"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               Margin="2,4,0,0" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+
+                                <TextBlock x:Name="ApiKeyLabel" Grid.Row="1" Grid.Column="0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,8,12" />
+                                <Grid Grid.Row="1" Grid.Column="1" Margin="0,0,0,12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="SectionAiTitle" Grid.Column="0" FontSize="14" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"
-                                               TextWrapping="Wrap" Margin="0,0,12,0" />
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
-                                        <Button x:Name="UseAvayaDefaultButton"
-                                                Style="{StaticResource GhostButtonStyle}"
-                                                Padding="8,3" Margin="0,0,4,0"
-                                                Click="UseAvayaDefaultButton_Click" />
-                                        <Button x:Name="GetAvayaKeyButton"
-                                                Style="{StaticResource GhostButtonStyle}"
-                                                Foreground="{StaticResource BrandRedBrush}"
-                                                Padding="8,3"
-                                                Click="GetAvayaKeyButton_Click" />
-                                    </StackPanel>
+                                    <PasswordBox x:Name="ApiKeyPasswordBox" Grid.Column="0"
+                                                 Style="{StaticResource ModernPasswordBoxStyle}" />
+                                    <TextBox x:Name="ApiKeyVisibleTextBox" Grid.Column="0"
+                                             Style="{StaticResource ModernTextBoxStyle}" Visibility="Collapsed" />
+                                    <ToggleButton x:Name="ShowApiKeyToggle" Grid.Column="1"
+                                                  Style="{StaticResource GhostToggleButtonStyle}"
+                                                  Margin="6,0,0,0"
+                                                  Click="ShowApiKeyToggle_Click" />
                                 </Grid>
 
-                                <Grid>
+                                <TextBlock x:Name="ModelLabel" Grid.Row="2" Grid.Column="0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,8,12" />
+                                <Grid Grid.Row="2" Grid.Column="1" Margin="0,0,0,12">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="120" />
                                         <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-
-                                    <TextBlock x:Name="BaseUrlLabel" Grid.Row="0" Grid.Column="0" VerticalAlignment="Center"
-                                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,8,4" />
-                                    <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,8">
-                                        <TextBox x:Name="BaseUrlTextBox" Style="{StaticResource ModernTextBoxStyle}"
-                                                 TextChanged="BaseUrlTextBox_TextChanged" />
-                                        <TextBlock x:Name="ResolvedUrlPreviewText" FontSize="11.5"
-                                                   Foreground="{StaticResource TextSecondaryBrush}"
-                                                   Margin="2,3,0,0" TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-
-                                    <TextBlock x:Name="ApiKeyLabel" Grid.Row="1" Grid.Column="0" VerticalAlignment="Center"
-                                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,8,8" />
-                                    <Grid Grid.Row="1" Grid.Column="1" Margin="0,0,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <PasswordBox x:Name="ApiKeyPasswordBox" Grid.Column="0"
-                                                     Style="{StaticResource ModernPasswordBoxStyle}" />
-                                        <TextBox x:Name="ApiKeyVisibleTextBox" Grid.Column="0"
-                                                 Style="{StaticResource ModernTextBoxStyle}" Visibility="Collapsed" />
-                                        <ToggleButton x:Name="ShowApiKeyToggle" Grid.Column="1"
-                                                      Style="{StaticResource GhostToggleButtonStyle}"
-                                                      Margin="6,0,0,0"
-                                                      Click="ShowApiKeyToggle_Click" />
-                                    </Grid>
-
-                                    <TextBlock x:Name="ModelLabel" Grid.Row="2" Grid.Column="0" VerticalAlignment="Center"
-                                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,8,8" />
-                                    <Grid Grid.Row="2" Grid.Column="1" Margin="0,0,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <ComboBox x:Name="ModelComboBox" Grid.Column="0" IsEditable="True"
-                                                  Height="33" VerticalContentAlignment="Center" FontSize="13.5" />
-                                        <Button x:Name="TestConnectionButton" Grid.Column="1"
-                                                Style="{StaticResource ActionButtonStyle}"
-                                                Margin="8,0,0,0"
-                                                Click="TestConnectionButton_Click" />
-                                    </Grid>
-
-                                    <TextBlock x:Name="TimeoutLabel" Grid.Row="3" Grid.Column="0" VerticalAlignment="Center"
-                                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,8,4" />
-                                    <Grid Grid.Row="3" Grid.Column="1" VerticalAlignment="Center">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="TimeoutTextBox" Grid.Column="0" Style="{StaticResource ModernTextBoxStyle}"
-                                                 Width="84" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="ApiKeyHintText" Grid.Column="1"
-                                                   FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
-                                                   VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" />
-                                    </Grid>
-
-                                    <TextBlock x:Name="TestResultText"
-                                               Grid.Row="4" Grid.Column="1"
-                                               Margin="0,8,0,0"
-                                               FontSize="12.5"
-                                               TextWrapping="Wrap"
-                                               Visibility="Collapsed" />
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-
-                        <!-- Independent Proxy Settings -->
-                        <Border Background="White" BorderBrush="{StaticResource BorderBrushLight}"
-                                BorderThickness="1" CornerRadius="8" Padding="16,14" Margin="0,0,0,12">
-                            <StackPanel>
-                                <TextBlock x:Name="SectionProxyTitle"
-                                           FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,10"
-                                           TextWrapping="Wrap" />
-
-                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                    <RadioButton x:Name="ProxyDirectRadio" GroupName="ProxyMode" Margin="0,0,20,4"
-                                                 Checked="ProxyModeRadio_Changed" />
-                                    <RadioButton x:Name="ProxySystemRadio" GroupName="ProxyMode" Margin="0,0,20,4"
-                                                 Checked="ProxyModeRadio_Changed" />
-                                    <RadioButton x:Name="ProxyCustomRadio" GroupName="ProxyMode" Margin="0,0,0,4"
-                                                 Checked="ProxyModeRadio_Changed" />
-                                </WrapPanel>
-
-                                <Grid x:Name="CustomProxyPanel" Margin="0,4,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="120" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-
-                                    <TextBlock x:Name="ProxyServerLabel" Grid.Row="0" Grid.Column="0" VerticalAlignment="Center"
-                                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,8,8" />
-                                    <Grid Grid.Row="0" Grid.Column="1" Margin="0,0,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="105" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="85" />
-                                        </Grid.ColumnDefinitions>
-                                        <ComboBox x:Name="ProxyProtocolComboBox" Grid.Column="0" Height="33"
-                                                  VerticalContentAlignment="Center" Margin="0,0,8,0">
-                                            <ComboBoxItem Content="HTTP" Tag="Http" />
-                                            <ComboBoxItem Content="HTTPS" Tag="Https" />
-                                            <ComboBoxItem Content="SOCKS5" Tag="Socks5" />
-                                        </ComboBox>
-                                        <TextBox x:Name="ProxyHostTextBox" Grid.Column="1"
-                                                 Style="{StaticResource ModernTextBoxStyle}" Margin="0,0,8,0" />
-                                        <TextBox x:Name="ProxyPortTextBox" Grid.Column="2"
-                                                 Style="{StaticResource ModernTextBoxStyle}" />
-                                    </Grid>
-
-                                    <TextBlock x:Name="ProxyAuthLabel" Grid.Row="1" Grid.Column="0" VerticalAlignment="Center"
-                                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,8,8" />
-                                    <Grid Grid.Row="1" Grid.Column="1" Margin="0,0,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="8" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="ProxyUserTextBox" Grid.Column="0"
-                                                 Style="{StaticResource ModernTextBoxStyle}" />
-                                        <PasswordBox x:Name="ProxyPasswordBox" Grid.Column="2"
-                                                     Style="{StaticResource ModernPasswordBoxStyle}" />
-                                    </Grid>
-
-                                    <CheckBox x:Name="BypassLocalCheckBox" Grid.Row="2" Grid.Column="1" />
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-
-                        <!-- Language, Reside & Hotkey -->
-                        <Border Background="White" BorderBrush="{StaticResource BorderBrushLight}"
-                                BorderThickness="1" CornerRadius="8" Padding="16,14">
-                            <StackPanel>
-                                <TextBlock x:Name="SectionGeneralTitle" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,10"
-                                           TextWrapping="Wrap" />
-
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
-                                    <TextBlock x:Name="LanguageLabel" VerticalAlignment="Center" Width="120"
-                                               Foreground="{StaticResource TextPrimaryBrush}" />
-                                    <ComboBox x:Name="LanguageComboBox" Width="180" Height="31"
-                                              VerticalContentAlignment="Center"
-                                              SelectionChanged="LanguageComboBox_SelectionChanged">
-                                        <ComboBoxItem Content="简体中文" Tag="zh-CN" />
-                                        <ComboBoxItem Content="English" Tag="en-US" />
-                                    </ComboBox>
-                                </StackPanel>
-
-                                <CheckBox x:Name="MinimizeToTrayCheckBox" Margin="0,0,0,10" />
-
-                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,8">
-                                    <CheckBox x:Name="GlobalHotKeyCheckBox" VerticalAlignment="Center" Margin="0,0,8,4" />
-                                    <TextBox x:Name="HotKeyRecorderTextBox"
-                                             Style="{StaticResource ModernTextBoxStyle}"
-                                             Width="150"
-                                             Margin="0,0,8,4"
-                                             IsReadOnly="True"
-                                             PreviewKeyDown="HotKeyRecorderTextBox_PreviewKeyDown" />
-                                    <TextBlock x:Name="HotKeyHintText"
-                                               FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
-                                               VerticalAlignment="Center" Margin="0,0,0,4" TextWrapping="Wrap" />
-                                </WrapPanel>
-
-                                <CheckBox x:Name="AutoClipboardCheckBox" Margin="0,0,0,10" />
-                                <CheckBox x:Name="AutoStartCheckBox" Margin="0,0,0,10" />
-                                <CheckBox x:Name="AutoCheckUpdatesCheckBox" Margin="0,0,0,10" />
-
-                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock x:Name="CurrentVersionText"
-                                               FontSize="12.5"
-                                               Foreground="{StaticResource TextSecondaryBrush}"
-                                               VerticalAlignment="Center"
-                                               Margin="0,0,12,4" />
-                                    <Button x:Name="CheckUpdatesButton"
+                                    <ComboBox x:Name="ModelComboBox" Grid.Column="0" IsEditable="True"
+                                              Height="34" VerticalContentAlignment="Center" FontSize="13.5" />
+                                    <Button x:Name="TestConnectionButton" Grid.Column="1"
                                             Style="{StaticResource ActionButtonStyle}"
-                                            Padding="10,4"
-                                            Margin="0,0,8,4"
-                                            Click="CheckUpdatesButton_Click" />
-                                    <Button x:Name="ViewUpdateButton"
-                                            Style="{StaticResource PrimaryButtonStyle}"
-                                            Padding="10,4"
-                                            Margin="0,0,8,4"
-                                            Visibility="Collapsed"
-                                            Click="ViewUpdateButton_Click" />
-                                </WrapPanel>
-                                <TextBlock x:Name="UpdateStatusText"
-                                           FontSize="12"
-                                           TextWrapping="Wrap"
-                                           Margin="0,4,0,0"
-                                           Visibility="Collapsed" />
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
+                                            Margin="8,0,0,0"
+                                            Click="TestConnectionButton_Click" />
+                                </Grid>
 
-            <!-- Tab 2: Custom Text Actions & Prompts -->
-            <TabItem x:Name="ActionsTabItem" Padding="14,6" FontSize="13.5">
-                <Grid Margin="0,8,0,0">
+                                <TextBlock x:Name="TimeoutLabel" Grid.Row="3" Grid.Column="0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,8,4" />
+                                <Grid Grid.Row="3" Grid.Column="1" VerticalAlignment="Center">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="TimeoutTextBox" Grid.Column="0" Style="{StaticResource ModernTextBoxStyle}"
+                                             Width="84" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="ApiKeyHintText" Grid.Column="1"
+                                               FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" />
+                                </Grid>
+
+                                <TextBlock x:Name="TestResultText"
+                                           Grid.Row="4" Grid.Column="1"
+                                           Margin="0,10,0,0"
+                                           FontSize="12.5"
+                                           TextWrapping="Wrap"
+                                           Visibility="Collapsed" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Section 1: Independent Proxy -->
+            <ScrollViewer x:Name="PanelProxy" Grid.Row="0" VerticalScrollBarVisibility="Auto" Visibility="Collapsed" Padding="0,0,4,0">
+                <StackPanel>
+                    <TextBlock x:Name="HeadingProxyText" FontSize="18" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,14" />
+
+                    <Border Style="{StaticResource FluentCardStyle}" Padding="18,16">
+                        <StackPanel>
+                            <TextBlock x:Name="SectionProxyTitle"
+                                       FontSize="13.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,14"
+                                       TextWrapping="Wrap" />
+
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                <RadioButton x:Name="ProxyDirectRadio" GroupName="ProxyMode" Margin="0,0,22,6"
+                                             Checked="ProxyModeRadio_Changed" />
+                                <RadioButton x:Name="ProxySystemRadio" GroupName="ProxyMode" Margin="0,0,22,6"
+                                             Checked="ProxyModeRadio_Changed" />
+                                <RadioButton x:Name="ProxyCustomRadio" GroupName="ProxyMode" Margin="0,0,0,6"
+                                             Checked="ProxyModeRadio_Changed" />
+                            </WrapPanel>
+
+                            <Grid x:Name="CustomProxyPanel" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="120" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <TextBlock x:Name="ProxyServerLabel" Grid.Row="0" Grid.Column="0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,8,12" />
+                                <Grid Grid.Row="0" Grid.Column="1" Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="108" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="86" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="ProxyProtocolComboBox" Grid.Column="0" Height="34"
+                                              VerticalContentAlignment="Center" Margin="0,0,8,0">
+                                        <ComboBoxItem Content="HTTP" Tag="Http" />
+                                        <ComboBoxItem Content="HTTPS" Tag="Https" />
+                                        <ComboBoxItem Content="SOCKS5" Tag="Socks5" />
+                                    </ComboBox>
+                                    <TextBox x:Name="ProxyHostTextBox" Grid.Column="1"
+                                             Style="{StaticResource ModernTextBoxStyle}" Margin="0,0,8,0" />
+                                    <TextBox x:Name="ProxyPortTextBox" Grid.Column="2"
+                                             Style="{StaticResource ModernTextBoxStyle}" />
+                                </Grid>
+
+                                <TextBlock x:Name="ProxyAuthLabel" Grid.Row="1" Grid.Column="0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,8,12" />
+                                <Grid Grid.Row="1" Grid.Column="1" Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ProxyUserTextBox" Grid.Column="0"
+                                             Style="{StaticResource ModernTextBoxStyle}" />
+                                    <PasswordBox x:Name="ProxyPasswordBox" Grid.Column="2"
+                                                 Style="{StaticResource ModernPasswordBoxStyle}" />
+                                </Grid>
+
+                                <CheckBox x:Name="BypassLocalCheckBox" Grid.Row="2" Grid.Column="1"
+                                          Style="{StaticResource ToggleSwitchCheckBoxStyle}" Margin="0,4,0,0" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Section 2: Text Actions & Prompts -->
+            <Grid x:Name="PanelActions" Grid.Row="0" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <TextBlock x:Name="HeadingActionsText" Grid.Row="0" FontSize="18" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,14" />
+
+                <Grid Grid.Row="1">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="230" />
+                        <ColumnDefinition Width="210" />
                         <ColumnDefinition Width="12" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
                     <!-- Left: Action List -->
-                    <Border Grid.Column="0" Background="White" BorderBrush="{StaticResource BorderBrushLight}"
-                            BorderThickness="1" CornerRadius="8" Padding="10">
+                    <Border Grid.Column="0" Style="{StaticResource FluentCardStyle}" Padding="10">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
@@ -280,32 +292,35 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <TextBlock x:Name="ActionsListTitleText" Grid.Row="0" FontSize="12.5"
-                                       FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}"
-                                       Margin="2,0,0,8" TextWrapping="Wrap" />
+                            <TextBlock x:Name="ActionsListTitleText" Grid.Row="0" FontSize="12"
+                                       FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Margin="4,0,0,8" TextWrapping="Wrap" />
 
                             <ListBox x:Name="ActionsListBox"
                                      Grid.Row="1"
-                                     BorderBrush="{StaticResource BorderBrushLight}"
+                                     Background="{DynamicResource CardSubtleBgBrush}"
+                                     BorderBrush="{DynamicResource BorderBrushLight}"
                                      BorderThickness="1"
+                                     Padding="2"
                                      SelectionChanged="ActionsListBox_SelectionChanged">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" Margin="2,4">
-                                            <TextBlock Text="●" FontSize="10" VerticalAlignment="Center" Margin="0,0,6,0">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Setter Property="Foreground" Value="#16A34A" />
+                                        <StackPanel Orientation="Horizontal" Margin="2,2">
+                                            <Ellipse Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                <Ellipse.Style>
+                                                    <Style TargetType="Ellipse">
+                                                        <Setter Property="Fill" Value="{DynamicResource StatusDotOkBrush}" />
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding IsEnabled}" Value="False">
-                                                                <Setter Property="Foreground" Value="#D1D5DB" />
+                                                                <Setter Property="Fill" Value="{DynamicResource TextMutedBrush}" />
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
+                                                </Ellipse.Style>
+                                            </Ellipse>
                                             <TextBlock Text="{Binding Name}" FontSize="13"
-                                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
@@ -327,10 +342,10 @@
                     </Border>
 
                     <!-- Right: Selected Action Editor -->
-                    <Border Grid.Column="2" Background="White" BorderBrush="{StaticResource BorderBrushLight}"
-                            BorderThickness="1" CornerRadius="8" Padding="16,14">
+                    <Border Grid.Column="2" Style="{StaticResource FluentCardStyle}" Padding="16,14">
                         <Grid x:Name="ActionEditorGrid">
                             <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
@@ -338,27 +353,28 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <TextBlock x:Name="ActionNameLabel" Grid.Row="0" FontSize="12.5" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
-                            <Grid Grid.Row="1" Margin="0,0,0,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox x:Name="ActionNameTextBox" Grid.Column="0"
-                                         Style="{StaticResource ModernTextBoxStyle}"
-                                         TextChanged="ActionEditor_Changed" />
-                                <CheckBox x:Name="ActionEnabledCheckBox" Grid.Column="1"
-                                          VerticalAlignment="Center" Margin="12,0,0,0"
-                                          Click="ActionEditor_Changed" />
-                            </Grid>
+                            <TextBlock x:Name="ActionNameLabel" Grid.Row="0" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
 
-                            <TextBlock x:Name="ActionPromptLabel" Grid.Row="2" FontSize="12.5" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                            <TextBox x:Name="ActionNameTextBox"
+                                     Grid.Row="1"
+                                     Style="{StaticResource ModernTextBoxStyle}"
+                                     Margin="0,0,0,10"
+                                     TextChanged="ActionEditor_Changed" />
+
+                            <CheckBox x:Name="ActionEnabledCheckBox"
+                                      Grid.Row="2"
+                                      Style="{StaticResource ToggleSwitchCheckBoxStyle}"
+                                      Margin="0,0,0,12"
+                                      Click="ActionEditor_Changed" />
+
+                            <TextBlock x:Name="ActionPromptLabel" Grid.Row="3" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
 
                             <TextBox x:Name="ActionPromptTextBox"
-                                     Grid.Row="3"
+                                     Grid.Row="4"
                                      Style="{StaticResource ModernTextBoxStyle}"
+                                     FontSize="{DynamicResource EditorFontSize}"
                                      AcceptsReturn="True"
                                      TextWrapping="Wrap"
                                      VerticalScrollBarVisibility="Auto"
@@ -366,32 +382,267 @@
                                      TextChanged="ActionEditor_Changed" />
 
                             <TextBlock x:Name="ActionHintText"
-                                       Grid.Row="4"
+                                       Grid.Row="5"
                                        Margin="0,8,0,0"
                                        FontSize="11.5"
                                        TextWrapping="Wrap"
-                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                                       Foreground="{DynamicResource TextSecondaryBrush}" />
                         </Grid>
                     </Border>
                 </Grid>
-            </TabItem>
-        </TabControl>
+            </Grid>
 
-        <!-- Bottom Action Buttons -->
-        <Grid Grid.Row="1" Margin="0,12,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock x:Name="FooterPrivacyText" Grid.Column="0"
-                       FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
-                       VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="CancelDialogButton" Style="{StaticResource ActionButtonStyle}" Width="90" Margin="0,0,8,0"
-                        Click="CancelButton_Click" />
-                <Button x:Name="SaveDialogButton" Style="{StaticResource PrimaryButtonStyle}" MinWidth="116"
-                        Click="SaveButton_Click" />
-            </StackPanel>
+            <!-- Section 3: Appearance, General & History -->
+            <ScrollViewer x:Name="PanelGeneral" Grid.Row="0" VerticalScrollBarVisibility="Auto" Visibility="Collapsed" Padding="0,0,4,0">
+                <StackPanel>
+                    <TextBlock x:Name="HeadingGeneralText" FontSize="18" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,14" />
+
+                    <!-- Appearance & Language Card -->
+                    <Border Style="{StaticResource FluentCardStyle}" Padding="18,14" Margin="0,0,0,12">
+                        <StackPanel>
+                            <!-- Theme Row -->
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock x:Name="ThemeLabel" FontSize="13.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock x:Name="ThemeDescText" FontSize="11.5"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Border Grid.Column="1"
+                                        Background="{DynamicResource CanvasBgBrush}"
+                                        BorderBrush="{DynamicResource BorderBrushLight}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="3"
+                                        VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="ThemeLightRadio" GroupName="AppTheme"
+                                                     Style="{StaticResource SegmentedRadioStyle}"
+                                                     Checked="ThemeRadio_Changed" />
+                                        <RadioButton x:Name="ThemeSystemRadio" GroupName="AppTheme"
+                                                     Style="{StaticResource SegmentedRadioStyle}"
+                                                     Checked="ThemeRadio_Changed" />
+                                        <RadioButton x:Name="ThemeDarkRadio" GroupName="AppTheme"
+                                                     Style="{StaticResource SegmentedRadioStyle}"
+                                                     Checked="ThemeRadio_Changed" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <Border Height="1" Background="{DynamicResource BorderBrushLight}" Margin="0,0,0,12" />
+
+                            <!-- Font Size Preset Row (Small / Normal / Large / Extra Large) -->
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock x:Name="FontSizeLabel" FontSize="13.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock x:Name="FontSizeDescText" FontSize="11.5"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Border Grid.Column="1"
+                                        Background="{DynamicResource CanvasBgBrush}"
+                                        BorderBrush="{DynamicResource BorderBrushLight}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="3"
+                                        VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="FontSmallRadio" GroupName="AppFontSize"
+                                                     Style="{StaticResource SegmentedRadioStyle}"
+                                                     Checked="FontSizeRadio_Changed" />
+                                        <RadioButton x:Name="FontNormalRadio" GroupName="AppFontSize"
+                                                     Style="{StaticResource SegmentedRadioStyle}"
+                                                     Checked="FontSizeRadio_Changed" />
+                                        <RadioButton x:Name="FontLargeRadio" GroupName="AppFontSize"
+                                                     Style="{StaticResource SegmentedRadioStyle}"
+                                                     Checked="FontSizeRadio_Changed" />
+                                        <RadioButton x:Name="FontExtraLargeRadio" GroupName="AppFontSize"
+                                                     Style="{StaticResource SegmentedRadioStyle}"
+                                                     Checked="FontSizeRadio_Changed" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <Border Height="1" Background="{DynamicResource BorderBrushLight}" Margin="0,0,0,12" />
+
+                            <!-- Language Row -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="LanguageLabel" Grid.Column="0" FontSize="13.5" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                <ComboBox x:Name="LanguageComboBox" Grid.Column="1" Width="170" Height="33"
+                                          VerticalContentAlignment="Center"
+                                          SelectionChanged="LanguageComboBox_SelectionChanged">
+                                    <ComboBoxItem Content="简体中文" Tag="zh-CN" />
+                                    <ComboBoxItem Content="English" Tag="en-US" />
+                                </ComboBox>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Recent History Card (N configurable up to 20) -->
+                    <Border Style="{StaticResource FluentCardStyle}" Padding="18,14" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock x:Name="SectionHistoryTitle" FontSize="13.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,12" />
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock x:Name="HistoryMaxCountLabel" FontSize="13" FontWeight="Medium"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock x:Name="HistoryMaxCountHint" FontSize="11.5"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+
+                                <!-- Stepper strictly bounded to [0, 20] -->
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="HistoryDecButton"
+                                            Style="{StaticResource ActionButtonStyle}"
+                                            Content="−"
+                                            Width="32" Height="32" Padding="0"
+                                            Click="HistoryDecButton_Click" />
+                                    <TextBox x:Name="HistoryMaxCountTextBox"
+                                             Style="{StaticResource ModernTextBoxStyle}"
+                                             Width="54" Height="32"
+                                             Margin="6,0,6,0"
+                                             HorizontalContentAlignment="Center"
+                                             VerticalContentAlignment="Center"
+                                             TextChanged="HistoryMaxCountTextBox_TextChanged" />
+                                    <Button x:Name="HistoryIncButton"
+                                            Style="{StaticResource ActionButtonStyle}"
+                                            Content="+"
+                                            Width="32" Height="32" Padding="0"
+                                            Click="HistoryIncButton_Click" />
+                                </StackPanel>
+                            </Grid>
+
+                            <CheckBox x:Name="PersistHistoryCheckBox"
+                                      Style="{StaticResource ToggleSwitchCheckBoxStyle}"
+                                      Margin="0,0,0,12" />
+
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="ClearHistorySettingsButton"
+                                        Style="{StaticResource ActionButtonStyle}"
+                                        Padding="11,5"
+                                        Click="ClearHistorySettingsButton_Click" />
+                                <TextBlock x:Name="HistoryCountNowText"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="12,0,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Tray, Hotkey & Startup Card -->
+                    <Border Style="{StaticResource FluentCardStyle}" Padding="18,14">
+                        <StackPanel>
+                            <TextBlock x:Name="SectionGeneralTitle" FontSize="13.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,12" />
+
+                            <CheckBox x:Name="MinimizeToTrayCheckBox"
+                                      Style="{StaticResource ToggleSwitchCheckBoxStyle}"
+                                      Margin="0,0,0,12" />
+
+                            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
+                                <CheckBox x:Name="GlobalHotKeyCheckBox"
+                                          Style="{StaticResource ToggleSwitchCheckBoxStyle}"
+                                          VerticalAlignment="Center" Margin="0,0,10,4" />
+                                <TextBox x:Name="HotKeyRecorderTextBox"
+                                         Style="{StaticResource ModernTextBoxStyle}"
+                                         Width="150"
+                                         Margin="0,0,10,4"
+                                         IsReadOnly="True"
+                                         PreviewKeyDown="HotKeyRecorderTextBox_PreviewKeyDown" />
+                                <TextBlock x:Name="HotKeyHintText"
+                                           FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center" Margin="0,0,0,4" TextWrapping="Wrap" />
+                            </WrapPanel>
+
+                            <CheckBox x:Name="AutoClipboardCheckBox"
+                                      Style="{StaticResource ToggleSwitchCheckBoxStyle}"
+                                      Margin="0,0,0,12" />
+
+                            <CheckBox x:Name="AutoStartCheckBox"
+                                      Style="{StaticResource ToggleSwitchCheckBoxStyle}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Section 4: Updates -->
+            <ScrollViewer x:Name="PanelUpdates" Grid.Row="0" VerticalScrollBarVisibility="Auto" Visibility="Collapsed" Padding="0,0,4,0">
+                <StackPanel>
+                    <TextBlock x:Name="HeadingUpdatesText" FontSize="18" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,14" />
+
+                    <Border Style="{StaticResource FluentCardStyle}" Padding="18,16">
+                        <StackPanel>
+                            <TextBlock x:Name="CurrentVersionText"
+                                       FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       Margin="0,0,0,14" />
+
+                            <CheckBox x:Name="AutoCheckUpdatesCheckBox"
+                                      Style="{StaticResource ToggleSwitchCheckBoxStyle}"
+                                      Margin="0,0,0,16" />
+
+                            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="CheckUpdatesButton"
+                                        Style="{StaticResource ActionButtonStyle}"
+                                        Padding="13,6"
+                                        Margin="0,0,8,4"
+                                        Click="CheckUpdatesButton_Click" />
+                                <Button x:Name="ViewUpdateButton"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Padding="13,6"
+                                        Margin="0,0,8,4"
+                                        Visibility="Collapsed"
+                                        Click="ViewUpdateButton_Click" />
+                            </WrapPanel>
+
+                            <TextBlock x:Name="UpdateStatusText"
+                                       FontSize="12.5"
+                                       TextWrapping="Wrap"
+                                       Margin="0,10,0,0"
+                                       Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Bottom Action Bar -->
+            <Grid Grid.Row="1" Margin="0,14,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="FooterPrivacyText" Grid.Column="0"
+                           FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="CancelDialogButton" Style="{StaticResource ActionButtonStyle}" MinWidth="88" Margin="0,0,8,0"
+                            Click="CancelButton_Click" />
+                    <Button x:Name="SaveDialogButton" Style="{StaticResource PrimaryButtonStyle}" MinWidth="116"
+                            Click="SaveButton_Click" />
+                </StackPanel>
+            </Grid>
         </Grid>
     </Grid>
 </Window>
