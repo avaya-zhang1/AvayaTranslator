@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**Avaya Translator** is a lightweight, native Windows desktop application built with **WPF + .NET 10** for fast **English polishing, Chinese translation, summarization, and custom AI text actions**.
+**Avaya Translator** is a lightweight, native Windows desktop application built with **WPF + .NET 10** for **multilingual translation, writing polish, summarization, and any custom prompt-driven AI text processing** across all languages supported by your LLM.
 
 Unlike Electron or WebView2-based tools, Avaya Translator runs as a single native Windows process with **zero browser/WebView2 child processes**, minimal idle CPU usage (0%), and automatic memory compaction when minimized to the system tray (~7 MB working set while parked in the tray).
 
@@ -10,8 +10,8 @@ Unlike Electron or WebView2-based tools, Avaya Translator runs as a single nativ
 
 ## Features
 
-- **Focused Text Processing**: Built-in one-click actions for **English Polishing**, **Translate to Chinese**, and **Summarize**, with real-time streaming output, cancellation, and one-click copy or "Use as Input" chaining.
-- **Customizable Actions & Prompts**: Add, edit, reorder, enable/disable, or reset text actions in Settings. Prompts default to System Prompt mode and also support an optional `{{text}}` placeholder for custom templates.
+- **Any Language, Prompt-Driven Workflow**: Not limited to English or Chinese—translate between any languages (Japanese, German, French, Spanish, Korean, etc.), polish writing, rewrite tone, or extract action items simply by defining your own prompts. Ships with three ready-to-use defaults (**Polish English**, **Translate to Chinese**, and **Summarize**).
+- **Customizable Actions & Prompts**: Add, edit, reorder, enable/disable, or reset text actions in Settings. Prompts default to System Prompt mode and also support an optional `{{text}}` placeholder for custom templates, plus one-click copy and "Use as Input" chaining.
 - **Ultra-Low Resource Footprint**: Pure native WPF (software-rendered to avoid loading heavy Direct3D GPU driver stacks) with zero third-party NuGet dependencies and zero WebView2 processes. Hiding to the system tray compacts the managed heap and trims the OS working set.
 - **Avaya WebAI & Any OpenAI-Compatible API**:
   - Defaults to Avaya's internal gateway (`https://gateway.webai.avaya.com/v1`) with a guided first-run API Key setup linking directly to `https://webai.avaya.com/settings/developer`.

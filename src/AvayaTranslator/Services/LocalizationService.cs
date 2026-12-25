@@ -56,7 +56,7 @@ public static class L
         ["Main.CharCount"] = "{0} 字",
         ["Main.Paste"] = "粘贴",
         ["Main.Clear"] = "清空",
-        ["Main.InputPlaceholder"] = "在此输入或粘贴英文/中文文本，点击下方操作按钮或按 Ctrl+Enter 快速处理...",
+        ["Main.InputPlaceholder"] = "在此输入或粘贴任意语言文本，点击下方操作按钮或按 Ctrl+Enter 快速处理...",
         ["Main.Ready"] = "就绪",
         ["Main.Stop"] = "停止",
         ["Main.OutputTitle"] = "结果",

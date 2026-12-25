@@ -90,7 +90,7 @@ jobs:
           $notes = @"
           ## Avaya Translator $tag
 
-          Lightweight native Windows desktop tool (WPF + .NET 10, zero WebView2/Electron overhead) for English polishing, Chinese translation, summarization, and custom prompt-based text actions.
+          Lightweight native Windows desktop tool (WPF + .NET 10, zero WebView2/Electron overhead) for multilingual translation, writing polish, summarization, and custom prompt-driven AI text processing across any language.
 
           ### Downloads
           | File | Requirement |
