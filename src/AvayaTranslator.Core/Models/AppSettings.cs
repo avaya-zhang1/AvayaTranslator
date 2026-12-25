@@ -80,6 +80,13 @@ public sealed class AppSettings
     /// </summary>
     public bool HasCompletedInitialSetup { get; set; } = false;
 
+    /// <summary>
+    /// 是否自动后台检查新版本（每 24 小时最多一次）
+    /// </summary>
+    public bool AutoCheckUpdates { get; set; } = true;
+
+    public DateTimeOffset? LastUpdateCheckUtc { get; set; }
+
     public bool IsEnglishUi => string.Equals(UiLanguage, "en-US", StringComparison.OrdinalIgnoreCase);
 
     public bool IsAvayaGateway =>
@@ -132,7 +139,9 @@ public sealed class AppSettings
             RenderMarkdown = RenderMarkdown,
             LastActionId = LastActionId,
             UiLanguage = UiLanguage,
-            HasCompletedInitialSetup = HasCompletedInitialSetup
+            HasCompletedInitialSetup = HasCompletedInitialSetup,
+            AutoCheckUpdates = AutoCheckUpdates,
+            LastUpdateCheckUtc = LastUpdateCheckUtc
         };
     }
 

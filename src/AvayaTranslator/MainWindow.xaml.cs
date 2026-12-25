@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -18,6 +19,7 @@ public partial class MainWindow : Window
 {
     private readonly SettingsService _settingsService;
     private readonly OpenAiCompatibleClient _aiClient;
+    private readonly UpdateService _updateService;
     private readonly GlobalHotKeyManager _hotKeyManager = new();
     private readonly MemoryTrimService _memoryTrimService = new();
     private readonly DispatcherTimer _renderTimer;
@@ -27,6 +29,8 @@ public partial class MainWindow : Window
     private AppSettings _settings;
     private List<TextAction> _actions;
     private CancellationTokenSource? _activeCts;
+    private CancellationTokenSource? _updateCheckCts;
+    private UpdateCheckResult? _availableUpdate;
     private TextAction? _lastOutputAction;
     private bool _isExiting;
     private bool _isStreaming;
@@ -34,12 +38,14 @@ public partial class MainWindow : Window
     private bool _shownTrayTipThisSession;
     private bool _hotKeyAttached;
     private bool _initialSetupChecked;
+    private bool _autoUpdateCheckScheduled;
 
     public event EventHandler<TrayBalloonArgs>? TrayBalloonRequested;
 
     public MainWindow(
         SettingsService settingsService,
         OpenAiCompatibleClient aiClient,
+        UpdateService updateService,
         AppSettings settings,
         List<TextAction> actions)
     {
@@ -47,6 +53,7 @@ public partial class MainWindow : Window
 
         _settingsService = settingsService;
         _aiClient = aiClient;
+        _updateService = updateService;
         _settings = settings;
         _actions = actions;
 
@@ -78,6 +85,7 @@ public partial class MainWindow : Window
         ShowInTaskbar = false;
         AttachAndRegisterHotKey();
         _memoryTrimService.ScheduleTrim(400);
+        ScheduleAutoUpdateCheck();
     }
 
     public void PrepareForExit()
@@ -85,9 +93,24 @@ public partial class MainWindow : Window
         _isExiting = true;
         _activeCts?.Cancel();
         _activeCts?.Dispose();
+        _updateCheckCts?.Cancel();
+        _updateCheckCts?.Dispose();
         _renderTimer.Stop();
         _memoryTrimService.Dispose();
         _hotKeyManager.Dispose();
+    }
+
+    public static string GetCurrentAppVersion()
+    {
+        var asm = Assembly.GetExecutingAssembly();
+        var infoVer = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(infoVer))
+        {
+            return UpdateService.NormalizeVersionDisplay(infoVer);
+        }
+
+        var ver = asm.GetName().Version;
+        return ver is not null ? $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}" : "1.0.0";
     }
 
     public void ToggleVisibilityFromTray()
@@ -113,6 +136,12 @@ public partial class MainWindow : Window
     {
         ShowAndActivate(readClipboard: false);
         OpenSettingsDialog();
+    }
+
+    public async void CheckUpdatesFromTray()
+    {
+        ShowAndActivate(readClipboard: false);
+        await RunManualUpdateCheckAsync();
     }
 
     public void ShowAndActivate(bool readClipboard)
@@ -152,16 +181,131 @@ public partial class MainWindow : Window
 
     private void Window_ContentRendered(object? sender, EventArgs e)
     {
-        if (_initialSetupChecked)
+        if (!_initialSetupChecked)
+        {
+            _initialSetupChecked = true;
+            if (_settings.NeedsInitialSetup())
+            {
+                OpenInitialSetupDialog();
+            }
+        }
+
+        ScheduleAutoUpdateCheck();
+    }
+
+    private void ScheduleAutoUpdateCheck()
+    {
+        if (_autoUpdateCheckScheduled || !_settings.AutoCheckUpdates)
         {
             return;
         }
 
-        _initialSetupChecked = true;
-        if (_settings.NeedsInitialSetup())
+        if (_settings.LastUpdateCheckUtc.HasValue &&
+            DateTimeOffset.UtcNow - _settings.LastUpdateCheckUtc.Value < TimeSpan.FromHours(24))
         {
-            OpenInitialSetupDialog();
+            return;
         }
+
+        _autoUpdateCheckScheduled = true;
+        _updateCheckCts?.Cancel();
+        _updateCheckCts?.Dispose();
+        _updateCheckCts = new CancellationTokenSource();
+        var token = _updateCheckCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(4), token);
+                var result = await _updateService.CheckForUpdatesAsync(_settings, GetCurrentAppVersion(), token);
+                if (!result.Success)
+                {
+                    return;
+                }
+
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    _settings.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
+                    try
+                    {
+                        _settingsService.SaveSettings(_settings);
+                    }
+                    catch
+                    {
+                    }
+
+                    if (result.HasUpdate)
+                    {
+                        ApplyAvailableUpdate(result);
+                    }
+                });
+            }
+            catch
+            {
+                // 静默后台检查失败不打扰用户
+            }
+        }, token);
+    }
+
+    private async Task RunManualUpdateCheckAsync()
+    {
+        if (!_isStreaming)
+        {
+            SetStatus(L.Get("Main.CheckingUpdates"));
+        }
+
+        _updateCheckCts?.Cancel();
+        _updateCheckCts?.Dispose();
+        _updateCheckCts = new CancellationTokenSource();
+
+        var result = await _updateService.CheckForUpdatesAsync(_settings, GetCurrentAppVersion(), _updateCheckCts.Token);
+        if (result.Success)
+        {
+            _settings.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
+            try
+            {
+                _settingsService.SaveSettings(_settings);
+            }
+            catch
+            {
+            }
+        }
+
+        if (!_isStreaming)
+        {
+            SetStatus(result.Message, isError: !result.Success);
+        }
+
+        if (result.Success && result.HasUpdate)
+        {
+            ApplyAvailableUpdate(result);
+            OpenUpdateWindow(result);
+        }
+    }
+
+    private void ApplyAvailableUpdate(UpdateCheckResult result)
+    {
+        _availableUpdate = result;
+        UpdateBadgeText.Text = L.Format("Main.UpdateBadge", result.LatestVersion);
+        UpdateBadgeButton.ToolTip = L.Format("Main.UpdateBadgeTip", result.LatestVersion);
+        UpdateBadgeButton.Visibility = Visibility.Visible;
+    }
+
+    private void UpdateBadgeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_availableUpdate is not null)
+        {
+            OpenUpdateWindow(_availableUpdate);
+        }
+    }
+
+    private void OpenUpdateWindow(UpdateCheckResult release)
+    {
+        var dialog = new UpdateWindow(_settings, _updateService, release)
+        {
+            Owner = this
+        };
+        dialog.ShowDialog();
     }
 
     private void OpenInitialSetupDialog()
@@ -295,6 +439,12 @@ public partial class MainWindow : Window
         CopyResultButton.Content = L.Get("Main.CopyResult");
         ReasoningExpander.Header = L.Get("Main.ReasoningHeader");
         OutputPlaceholderText.Text = L.Get("Main.OutputPlaceholder");
+
+        if (_availableUpdate is not null)
+        {
+            UpdateBadgeText.Text = L.Format("Main.UpdateBadge", _availableUpdate.LatestVersion);
+            UpdateBadgeButton.ToolTip = L.Format("Main.UpdateBadgeTip", _availableUpdate.LatestVersion);
+        }
 
         UpdateConfigBadge();
     }
@@ -679,12 +829,16 @@ public partial class MainWindow : Window
     {
         _hotKeyManager.Unregister();
 
-        var dialog = new SettingsWindow(_settings, _actions, _aiClient, initialTabIndex)
+        var dialog = new SettingsWindow(_settings, _actions, _aiClient, _updateService, GetCurrentAppVersion(), initialTabIndex)
         {
             Owner = this
         };
 
         var saved = dialog.ShowDialog() == true;
+        if (dialog.DiscoveredUpdate is { Success: true, HasUpdate: true } foundUpdate)
+        {
+            ApplyAvailableUpdate(foundUpdate);
+        }
         if (saved)
         {
             _settings = dialog.UpdatedSettings;

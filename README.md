@@ -22,6 +22,7 @@ Unlike Electron or WebView2-based tools, Avaya Translator runs as a single nativ
   - Global hotkey activation (`Ctrl+Alt+T` by default, customizable via key recorder) with optional auto-fill from clipboard.
   - Always-on-top pin toggle, single-instance guard, and optional per-user Windows auto-start (no admin rights required).
 - **Bilingual UI**: Switch between **English** and **简体中文** live from the top bar or Settings without restarting.
+- **Built-In Update Checker**: Optional silent daily update check plus manual check from Settings or the tray menu, with proxy-aware download and automatic `SHA256SUMS.txt` verification.
 - **Local-First Privacy**: API keys and proxy passwords are encrypted locally using Windows DPAPI (`CurrentUser`) in `%LOCALAPPDATA%\AvayaTranslator\settings.json`. Source text and AI responses are kept strictly in memory and never written to disk.
 
 ---

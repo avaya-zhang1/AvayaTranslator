@@ -229,7 +229,32 @@
                                 </WrapPanel>
 
                                 <CheckBox x:Name="AutoClipboardCheckBox" Margin="0,0,0,10" />
-                                <CheckBox x:Name="AutoStartCheckBox" />
+                                <CheckBox x:Name="AutoStartCheckBox" Margin="0,0,0,10" />
+                                <CheckBox x:Name="AutoCheckUpdatesCheckBox" Margin="0,0,0,10" />
+
+                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="CurrentVersionText"
+                                               FontSize="12.5"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,12,4" />
+                                    <Button x:Name="CheckUpdatesButton"
+                                            Style="{StaticResource ActionButtonStyle}"
+                                            Padding="10,4"
+                                            Margin="0,0,8,4"
+                                            Click="CheckUpdatesButton_Click" />
+                                    <Button x:Name="ViewUpdateButton"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Padding="10,4"
+                                            Margin="0,0,8,4"
+                                            Visibility="Collapsed"
+                                            Click="ViewUpdateButton_Click" />
+                                </WrapPanel>
+                                <TextBlock x:Name="UpdateStatusText"
+                                           FontSize="12"
+                                           TextWrapping="Wrap"
+                                           Margin="0,4,0,0"
+                                           Visibility="Collapsed" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

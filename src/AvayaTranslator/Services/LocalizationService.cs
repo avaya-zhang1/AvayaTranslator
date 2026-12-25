@@ -43,6 +43,9 @@ public static class L
     private static readonly Dictionary<string, string> Zh = new(StringComparer.Ordinal)
     {
         // MainWindow
+        ["Main.UpdateBadge"] = "新版本 v{0} ↑",
+        ["Main.UpdateBadgeTip"] = "点击查看 v{0} 更新说明并下载",
+        ["Main.CheckingUpdates"] = "正在检查更新...",
         ["Main.Pin"] = "置顶",
         ["Main.PinTip"] = "保持窗口始终在最前",
         ["Main.Settings"] = "设置",
@@ -86,6 +89,7 @@ public static class L
         // Tray Menu
         ["Tray.ShowWindow"] = "显示主窗口",
         ["Tray.Settings"] = "设置...",
+        ["Tray.CheckUpdates"] = "检查更新...",
         ["Tray.Exit"] = "退出 Avaya Translator",
 
         // SettingsWindow
@@ -121,6 +125,10 @@ public static class L
         ["Settings.HotKeyHint"] = "点击输入框后直接按组合键（如 Ctrl+Alt+T）",
         ["Settings.AutoClipboard"] = "通过全局热键呼出时自动读取剪贴板文本",
         ["Settings.AutoStart"] = "开机自动启动（当前用户，无需管理员权限）",
+        ["Settings.AutoCheckUpdates"] = "启动时自动静默检查新版本（每 24 小时一次）",
+        ["Settings.CurrentVersion"] = "当前版本：v{0}",
+        ["Settings.CheckUpdatesNow"] = "立即检查更新",
+        ["Settings.ViewUpdate"] = "查看并下载 v{0}",
         ["Settings.ActionsListTitle"] = "操作列表（按顺序显示在主界面）",
         ["Settings.Add"] = "+ 新增",
         ["Settings.Delete"] = "删除",
@@ -167,12 +175,30 @@ public static class L
         ["Setup.SaveAndStart"] = "保存并开始使用",
         ["Setup.NeedApiKeyAvaya"] = "请输入 Avaya WebAI 的 API Key，或切换到「第三方 OpenAI Compatible 服务」。",
         ["Setup.NeedModel"] = "请先点击「测试并拉取模型」选择一个模型，或手动填写模型名称。",
-        ["Setup.AutoSelectingModel"] = "已自动选择模型：{0}"
+        ["Setup.AutoSelectingModel"] = "已自动选择模型：{0}",
+
+        // UpdateWindow
+        ["Update.Title"] = "软件更新 - Avaya Translator",
+        ["Update.NewVersionHeading"] = "发现新版本 v{0}",
+        ["Update.VersionCompare"] = "当前版本：v{0}  →  最新版本：v{1}",
+        ["Update.PackageLabel"] = "下载安装包：",
+        ["Update.NoReleaseNotes"] = "点击下方「打开 GitHub 发布页」查看完整更新说明，或直接下载最新版安装包。",
+        ["Update.OpenReleasePage"] = "打开 GitHub 发布页 ↗",
+        ["Update.Close"] = "关闭",
+        ["Update.Download"] = "下载到「下载」目录",
+        ["Update.CancelDownload"] = "取消下载",
+        ["Update.OpenFolder"] = "在文件夹中显示",
+        ["Update.Downloading"] = "正在下载安装包...",
+        ["Update.DownloadingProgress"] = "正在下载... {0:F0}%",
+        ["Update.ReplaceHint"] = "安全提示：请先从右下角托盘退出当前程序，再用下载的新文件替换原 EXE 即可完成升级。"
     };
 
     private static readonly Dictionary<string, string> En = new(StringComparer.Ordinal)
     {
         // MainWindow
+        ["Main.UpdateBadge"] = "Update v{0} ↑",
+        ["Main.UpdateBadgeTip"] = "Click to view v{0} release notes and download",
+        ["Main.CheckingUpdates"] = "Checking for updates...",
         ["Main.Pin"] = "Pin",
         ["Main.PinTip"] = "Keep window always on top",
         ["Main.Settings"] = "Settings",
@@ -216,6 +242,7 @@ public static class L
         // Tray Menu
         ["Tray.ShowWindow"] = "Show Window",
         ["Tray.Settings"] = "Settings...",
+        ["Tray.CheckUpdates"] = "Check for Updates...",
         ["Tray.Exit"] = "Exit Avaya Translator",
 
         // SettingsWindow
@@ -251,6 +278,10 @@ public static class L
         ["Settings.HotKeyHint"] = "Click box and press shortcut keys (e.g. Ctrl+Alt+T)",
         ["Settings.AutoClipboard"] = "Auto-fill clipboard text when opened via global hotkey",
         ["Settings.AutoStart"] = "Start with Windows (current user, no admin required)",
+        ["Settings.AutoCheckUpdates"] = "Automatically check for updates silently on startup (every 24h)",
+        ["Settings.CurrentVersion"] = "Current version: v{0}",
+        ["Settings.CheckUpdatesNow"] = "Check for Updates",
+        ["Settings.ViewUpdate"] = "View & Download v{0}",
         ["Settings.ActionsListTitle"] = "Actions (shown in order on main window)",
         ["Settings.Add"] = "+ Add",
         ["Settings.Delete"] = "Delete",
@@ -297,6 +328,21 @@ public static class L
         ["Setup.SaveAndStart"] = "Save & Start",
         ["Setup.NeedApiKeyAvaya"] = "Please enter your Avaya WebAI API Key, or switch to a Third-Party OpenAI-Compatible Provider.",
         ["Setup.NeedModel"] = "Please click \"Test & Fetch Models\" to pick a model, or enter a model name.",
-        ["Setup.AutoSelectingModel"] = "Auto-selected model: {0}"
+        ["Setup.AutoSelectingModel"] = "Auto-selected model: {0}",
+
+        // UpdateWindow
+        ["Update.Title"] = "Software Update - Avaya Translator",
+        ["Update.NewVersionHeading"] = "New Version Available: v{0}",
+        ["Update.VersionCompare"] = "Current: v{0}  →  Latest: v{1}",
+        ["Update.PackageLabel"] = "Package:",
+        ["Update.NoReleaseNotes"] = "Open the GitHub Release page for full release notes, or download the latest package directly.",
+        ["Update.OpenReleasePage"] = "Open Release Page ↗",
+        ["Update.Close"] = "Close",
+        ["Update.Download"] = "Download to Downloads",
+        ["Update.CancelDownload"] = "Cancel Download",
+        ["Update.OpenFolder"] = "Show in Folder",
+        ["Update.Downloading"] = "Downloading package...",
+        ["Update.DownloadingProgress"] = "Downloading... {0:F0}%",
+        ["Update.ReplaceHint"] = "Tip: Exit Avaya Translator from the system tray, then replace the old EXE with the downloaded file."
     };
 }

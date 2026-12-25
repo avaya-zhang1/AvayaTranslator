@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Windows.Controls;
 using AvayaTranslator;
@@ -481,6 +482,137 @@ internal static class Program
             AssertEqual(AppSettings.DefaultAvayaBaseUrl, ((TextBox)setup.FindName("BaseUrlTextBox")).Text);
             AssertEqual("AVAYA-SECRET-KEY-DO-NOT-LEAK", ((PasswordBox)setup.FindName("ApiKeyPasswordBox")).Password);
         }));
+
+        // 12. UpdateService SemVer, Checksum Parsing, API/403 Redirect Fallback & Verified Download
+        await RunTest("UpdateService Check, 403 Fallback & SHA256 Verification", async () =>
+        {
+            AssertTrue(UpdateService.IsNewerVersion("v1.0.3", "1.0.2"), "v1.0.3 > 1.0.2");
+            AssertTrue(!UpdateService.IsNewerVersion("v1.0.2", "1.0.2"), "equal versions should not be newer");
+            AssertTrue(!UpdateService.IsNewerVersion("v1.0.1", "1.0.2"), "older version should not be newer");
+            AssertTrue(UpdateService.IsNewerVersion("v2.0.0", "1.9.9"), "v2.0.0 > 1.9.9");
+
+            var sampleBytes = Encoding.UTF8.GetBytes("AvayaTranslator-Fake-Binary-Payload-v1.1.0");
+            var goodHash = Convert.ToHexString(SHA256.HashData(sampleBytes));
+            var badHash = new string('0', 64);
+
+            AssertEqual(goodHash, UpdateService.ParseExpectedSha256(
+                $"{goodHash}  AvayaTranslator-v1.1.0-win-x64-lite.exe\n{badHash}  other.zip",
+                "AvayaTranslator-v1.1.0-win-x64-lite.exe"));
+
+            var port = GetFreePort();
+            using var server = new HttpListener();
+            server.Prefixes.Add($"http://127.0.0.1:{port}/");
+            server.Start();
+
+            using var cts = new CancellationTokenSource();
+            var returnRateLimit = false;
+            var corruptChecksum = false;
+
+            var serverTask = Task.Run(async () =>
+            {
+                while (!cts.IsCancellationRequested)
+                {
+                    HttpListenerContext ctx;
+                    try { ctx = await server.GetContextAsync(); }
+                    catch { break; }
+
+                    var path = ctx.Request.Url!.AbsolutePath;
+                    if (path == "/api/latest")
+                    {
+                        if (returnRateLimit)
+                        {
+                            ctx.Response.StatusCode = 403;
+                            ctx.Response.Close();
+                            continue;
+                        }
+
+                        var json = $$"""
+                        {
+                          "tag_name": "v1.1.0",
+                          "html_url": "http://127.0.0.1:{{port}}/releases/tag/v1.1.0",
+                          "body": "## Release v1.1.0\n- Test note",
+                          "assets": [
+                            {"name": "AvayaTranslator-v1.1.0-win-x64-lite.exe", "browser_download_url": "http://127.0.0.1:{{port}}/files/lite.exe", "size": {{sampleBytes.Length}}},
+                            {"name": "SHA256SUMS.txt", "browser_download_url": "http://127.0.0.1:{{port}}/files/SHA256SUMS.txt", "size": 120}
+                          ]
+                        }
+                        """;
+                        var b = Encoding.UTF8.GetBytes(json);
+                        ctx.Response.ContentType = "application/json";
+                        await ctx.Response.OutputStream.WriteAsync(b);
+                        ctx.Response.Close();
+                    }
+                    else if (path == "/releases/latest")
+                    {
+                        ctx.Response.StatusCode = 302;
+                        ctx.Response.RedirectLocation = $"http://127.0.0.1:{port}/releases/tag/v1.2.0";
+                        ctx.Response.Close();
+                    }
+                    else if (path == "/releases/tag/v1.2.0")
+                    {
+                        ctx.Response.StatusCode = 200;
+                        ctx.Response.Close();
+                    }
+                    else if (path == "/files/SHA256SUMS.txt")
+                    {
+                        var h = corruptChecksum ? badHash : goodHash;
+                        var b = Encoding.UTF8.GetBytes($"{h}  AvayaTranslator-v1.1.0-win-x64-lite.exe\n");
+                        await ctx.Response.OutputStream.WriteAsync(b);
+                        ctx.Response.Close();
+                    }
+                    else if (path == "/files/lite.exe")
+                    {
+                        ctx.Response.ContentLength64 = sampleBytes.Length;
+                        await ctx.Response.OutputStream.WriteAsync(sampleBytes);
+                        ctx.Response.Close();
+                    }
+                }
+            });
+
+            var downloadDir = Path.Combine(Path.GetTempPath(), "AvayaTranslatorUpdateTest_" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                var svc = new UpdateService();
+                var settings = new AppSettings { ProxyMode = ProxyMode.Direct, UiLanguage = "en-US" };
+
+                // Case A: Normal API check + verified download
+                var check = await svc.CheckForUpdatesAsync(
+                    settings, "1.0.2", CancellationToken.None,
+                    $"http://127.0.0.1:{port}/api/latest",
+                    $"http://127.0.0.1:{port}/releases/latest");
+                AssertTrue(check.Success && check.HasUpdate, "API check should find v1.1.0");
+                AssertEqual("1.1.0", check.LatestVersion);
+
+                var asset = UpdateService.SelectPreferredAsset(check.Assets, preferStandalone: false);
+                AssertTrue(asset is not null, "Lite asset should be selected");
+
+                var dlOk = await svc.DownloadAndVerifyAsync(settings, check, asset!, downloadDir, null, CancellationToken.None);
+                AssertTrue(dlOk.Success && dlOk.ChecksumVerified, "Valid checksum download should succeed: " + dlOk.Message);
+                AssertTrue(File.Exists(dlOk.LocalFilePath!), "Downloaded file must exist");
+
+                // Case B: Tampered checksum must fail and leave no .downloading file behind
+                corruptChecksum = true;
+                var dlBad = await svc.DownloadAndVerifyAsync(settings, check, asset!, downloadDir, null, CancellationToken.None);
+                AssertTrue(!dlBad.Success, "Tampered checksum download must fail");
+                AssertEqual(0, Directory.GetFiles(downloadDir, "*.downloading").Length, "Temp .downloading file must be cleaned up");
+
+                // Case C: API 403 rate limit falls back cleanly to releases/latest redirect
+                returnRateLimit = true;
+                var checkFallback = await svc.CheckForUpdatesAsync(
+                    settings, "1.0.2", CancellationToken.None,
+                    $"http://127.0.0.1:{port}/api/latest",
+                    $"http://127.0.0.1:{port}/releases/latest");
+                AssertTrue(checkFallback.Success && checkFallback.HasUpdate, "403 redirect fallback should find v1.2.0");
+                AssertEqual("1.2.0", checkFallback.LatestVersion);
+            }
+            finally
+            {
+                cts.Cancel();
+                server.Stop();
+                await serverTask;
+                if (Directory.Exists(downloadDir)) Directory.Delete(downloadDir, true);
+            }
+        });
 
         Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
         return failed == 0 ? 0 : 1;

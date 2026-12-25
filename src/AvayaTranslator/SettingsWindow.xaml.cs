@@ -13,24 +13,32 @@ namespace AvayaTranslator;
 public partial class SettingsWindow : Window
 {
     private readonly OpenAiCompatibleClient _aiClient;
+    private readonly UpdateService _updateService;
+    private readonly string _currentVersion;
     private readonly ObservableCollection<TextAction> _editableActions;
     private readonly string _originalLanguage;
     private CancellationTokenSource? _testCts;
+    private CancellationTokenSource? _updateCts;
     private bool _suppressActionEditorEvents;
     private bool _suppressLanguageEvent;
 
     public AppSettings UpdatedSettings { get; private set; }
     public List<TextAction> UpdatedActions { get; private set; }
+    public UpdateCheckResult? DiscoveredUpdate { get; private set; }
 
     public SettingsWindow(
         AppSettings currentSettings,
         List<TextAction> currentActions,
         OpenAiCompatibleClient aiClient,
+        UpdateService updateService,
+        string currentVersion,
         int initialTabIndex = 0)
     {
         InitializeComponent();
 
         _aiClient = aiClient;
+        _updateService = updateService;
+        _currentVersion = currentVersion;
         _originalLanguage = currentSettings.UiLanguage;
         UpdatedSettings = currentSettings.Clone();
         UpdatedActions = currentActions.Select(a => a.Clone()).ToList();
@@ -86,6 +94,13 @@ public partial class SettingsWindow : Window
         HotKeyHintText.Text = L.Get("Settings.HotKeyHint");
         AutoClipboardCheckBox.Content = L.Get("Settings.AutoClipboard");
         AutoStartCheckBox.Content = L.Get("Settings.AutoStart");
+        AutoCheckUpdatesCheckBox.Content = L.Get("Settings.AutoCheckUpdates");
+        CurrentVersionText.Text = L.Format("Settings.CurrentVersion", _currentVersion);
+        CheckUpdatesButton.Content = L.Get("Settings.CheckUpdatesNow");
+        if (DiscoveredUpdate is { Success: true, HasUpdate: true })
+        {
+            ViewUpdateButton.Content = L.Format("Settings.ViewUpdate", DiscoveredUpdate.LatestVersion);
+        }
 
         ActionsListTitleText.Text = L.Get("Settings.ActionsListTitle");
         AddActionButton.Content = L.Get("Settings.Add");
@@ -138,6 +153,7 @@ public partial class SettingsWindow : Window
         HotKeyRecorderTextBox.Text = s.GlobalHotKey;
         AutoClipboardCheckBox.IsChecked = s.AutoReadClipboardOnHotKey;
         AutoStartCheckBox.IsChecked = s.StartWithWindows;
+        AutoCheckUpdatesCheckBox.IsChecked = s.AutoCheckUpdates;
 
         UpdateResolvedUrlPreview();
         UpdateCustomProxyPanelState();
@@ -186,6 +202,7 @@ public partial class SettingsWindow : Window
         s.GlobalHotKey = HotKeyRecorderTextBox.Text.Trim();
         s.AutoReadClipboardOnHotKey = AutoClipboardCheckBox.IsChecked == true;
         s.StartWithWindows = AutoStartCheckBox.IsChecked == true;
+        s.AutoCheckUpdates = AutoCheckUpdatesCheckBox.IsChecked == true;
 
         return s;
     }
@@ -508,9 +525,60 @@ public partial class SettingsWindow : Window
         DialogResult = true;
     }
 
+    private async void CheckUpdatesButton_Click(object sender, RoutedEventArgs e)
+    {
+        _updateCts?.Cancel();
+        _updateCts?.Dispose();
+        _updateCts = new CancellationTokenSource();
+
+        var candidate = BuildSettingsFromControls();
+        CheckUpdatesButton.IsEnabled = false;
+        ViewUpdateButton.Visibility = Visibility.Collapsed;
+        UpdateStatusText.Visibility = Visibility.Visible;
+        UpdateStatusText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+        UpdateStatusText.Text = L.Get("Main.CheckingUpdates");
+
+        try
+        {
+            var result = await _updateService.CheckForUpdatesAsync(candidate, _currentVersion, _updateCts.Token);
+            UpdateStatusText.Text = result.Message;
+            UpdateStatusText.Foreground = result.Success
+                ? new SolidColorBrush(Color.FromRgb(0x15, 0x80, 0x3D))
+                : (Brush)FindResource("BrandRedBrush");
+
+            if (result.Success)
+            {
+                UpdatedSettings.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
+            }
+
+            if (result.Success && result.HasUpdate)
+            {
+                DiscoveredUpdate = result;
+                ViewUpdateButton.Content = L.Format("Settings.ViewUpdate", result.LatestVersion);
+                ViewUpdateButton.Visibility = Visibility.Visible;
+            }
+        }
+        finally
+        {
+            CheckUpdatesButton.IsEnabled = true;
+        }
+    }
+
+    private void ViewUpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DiscoveredUpdate is null) return;
+        var candidate = BuildSettingsFromControls();
+        var dialog = new UpdateWindow(candidate, _updateService, DiscoveredUpdate)
+        {
+            Owner = this
+        };
+        dialog.ShowDialog();
+    }
+
     private void CancelButton_Click(object sender, RoutedEventArgs e)
     {
         _testCts?.Cancel();
+        _updateCts?.Cancel();
         L.SetLanguage(_originalLanguage);
         DialogResult = false;
     }
@@ -524,6 +592,8 @@ public partial class SettingsWindow : Window
 
         _testCts?.Cancel();
         _testCts?.Dispose();
+        _updateCts?.Cancel();
+        _updateCts?.Dispose();
         base.OnClosed(e);
     }
 }

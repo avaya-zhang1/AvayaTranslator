@@ -11,10 +11,12 @@ public sealed class TrayIconService : IDisposable
     private readonly Drawing.Icon _icon;
     private readonly WinForms.ToolStripMenuItem _openItem;
     private readonly WinForms.ToolStripMenuItem _settingsItem;
+    private readonly WinForms.ToolStripMenuItem _checkUpdatesItem;
     private readonly WinForms.ToolStripMenuItem _exitItem;
 
     public event EventHandler? ToggleWindowRequested;
     public event EventHandler? OpenSettingsRequested;
+    public event EventHandler? CheckUpdatesRequested;
     public event EventHandler? ExitRequested;
 
     public TrayIconService()
@@ -28,11 +30,15 @@ public sealed class TrayIconService : IDisposable
         _settingsItem = new WinForms.ToolStripMenuItem();
         _settingsItem.Click += (_, _) => OpenSettingsRequested?.Invoke(this, EventArgs.Empty);
 
+        _checkUpdatesItem = new WinForms.ToolStripMenuItem();
+        _checkUpdatesItem.Click += (_, _) => CheckUpdatesRequested?.Invoke(this, EventArgs.Empty);
+
         _exitItem = new WinForms.ToolStripMenuItem();
         _exitItem.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
 
         menu.Items.Add(_openItem);
         menu.Items.Add(_settingsItem);
+        menu.Items.Add(_checkUpdatesItem);
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add(_exitItem);
 
@@ -65,6 +71,7 @@ public sealed class TrayIconService : IDisposable
     {
         _openItem.Text = L.Get("Tray.ShowWindow");
         _settingsItem.Text = L.Get("Tray.Settings");
+        _checkUpdatesItem.Text = L.Get("Tray.CheckUpdates");
         _exitItem.Text = L.Get("Tray.Exit");
     }
 

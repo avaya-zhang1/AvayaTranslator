@@ -33,13 +33,15 @@ public partial class App : Application
 
         var actions = settingsService.LoadActions();
         _aiClient = new OpenAiCompatibleClient();
+        var updateService = new UpdateService();
 
-        _mainWindow = new MainWindow(settingsService, _aiClient, settings, actions);
+        _mainWindow = new MainWindow(settingsService, _aiClient, updateService, settings, actions);
         MainWindow = _mainWindow;
 
         _trayIcon = new TrayIconService();
         _trayIcon.ToggleWindowRequested += (_, _) => _mainWindow.ToggleVisibilityFromTray();
         _trayIcon.OpenSettingsRequested += (_, _) => _mainWindow.OpenSettingsFromTray();
+        _trayIcon.CheckUpdatesRequested += (_, _) => _mainWindow.CheckUpdatesFromTray();
         _trayIcon.ExitRequested += (_, _) => ExitApplication();
 
         _mainWindow.TrayBalloonRequested += (_, args) => _trayIcon.ShowBalloonTip(args.Title, args.Message);

@@ -42,36 +42,62 @@
                            Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
             </StackPanel>
 
-            <Button x:Name="ConfigBadgeButton"
-                    Grid.Column="1"
-                    HorizontalAlignment="Left"
-                    VerticalAlignment="Center"
-                    Margin="12,0,8,0"
-                    Click="SettingsButton_Click"
-                    Cursor="Hand">
-                <Button.Template>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="BadgeBorder"
-                                Background="{StaticResource SubtleBgBrush}"
-                                BorderBrush="{StaticResource BorderBrushLight}"
-                                BorderThickness="1"
-                                CornerRadius="12"
-                                Padding="10,3">
-                            <ContentPresenter />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="BadgeBorder" Property="Background" Value="{StaticResource SubtleHoverBrush}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Button.Template>
-                <TextBlock x:Name="ConfigBadgeText"
-                           FontSize="12"
-                           Foreground="{StaticResource TextSecondaryBrush}"
-                           TextTrimming="CharacterEllipsis"
-                           MaxWidth="310" />
-            </Button>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,8,0">
+                <Button x:Name="ConfigBadgeButton"
+                        Click="SettingsButton_Click"
+                        Cursor="Hand">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="BadgeBorder"
+                                    Background="{StaticResource SubtleBgBrush}"
+                                    BorderBrush="{StaticResource BorderBrushLight}"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="10,3">
+                                <ContentPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="BadgeBorder" Property="Background" Value="{StaticResource SubtleHoverBrush}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <TextBlock x:Name="ConfigBadgeText"
+                               FontSize="12"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               MaxWidth="260" />
+                </Button>
+
+                <Button x:Name="UpdateBadgeButton"
+                        Margin="6,0,0,0"
+                        Visibility="Collapsed"
+                        Click="UpdateBadgeButton_Click"
+                        Cursor="Hand">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="UpdBorder"
+                                    Background="#ECFDF5"
+                                    BorderBrush="#86EFAC"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="9,3">
+                                <ContentPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="UpdBorder" Property="Background" Value="#D1FAE5" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <TextBlock x:Name="UpdateBadgeText"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Foreground="#15803D" />
+                </Button>
+            </StackPanel>
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button x:Name="LangSwitchButton"
