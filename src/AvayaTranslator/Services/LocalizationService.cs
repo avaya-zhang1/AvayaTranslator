@@ -246,16 +246,19 @@ public static class L
         ["Update.Title"] = "软件更新 - Avaya Translator",
         ["Update.NewVersionHeading"] = "发现新版本 v{0}",
         ["Update.VersionCompare"] = "当前版本：v{0}  →  最新版本：v{1}",
-        ["Update.PackageLabel"] = "下载安装包：",
-        ["Update.NoReleaseNotes"] = "点击下方「打开 GitHub 发布页」查看完整更新说明，或直接下载最新版安装包。",
+        ["Update.PackageLabel"] = "安装包：",
+        ["Update.InstallNow"] = "一键升级并重启",
+        ["Update.InstallNowTip"] = "自动下载并校验新版本，原地替换当前程序后自动重启（配置与历史记录保留）",
+        ["Update.SaveOnly"] = "仅下载",
+        ["Update.SaveOnlyTip"] = "仅把安装包保存到「下载」目录，不改动当前程序",
+        ["Update.Restarting"] = "升级完成，正在重启到新版本...",
+        ["Update.Failed"] = "升级失败，当前程序未受影响。",
+        ["Update.NoReleaseNotes"] = "点击下方「打开 GitHub 发布页」查看完整更新说明，或直接升级到最新版。",
         ["Update.OpenReleasePage"] = "打开 GitHub 发布页 ↗",
         ["Update.Close"] = "关闭",
-        ["Update.Download"] = "下载到「下载」目录",
         ["Update.CancelDownload"] = "取消下载",
-        ["Update.OpenFolder"] = "在文件夹中显示",
         ["Update.Downloading"] = "正在下载安装包...",
-        ["Update.DownloadingProgress"] = "正在下载... {0:F0}%",
-        ["Update.ReplaceHint"] = "安全提示：请先从右下角托盘退出当前程序，再用下载的新文件替换原 EXE 即可完成升级。"
+        ["Update.DownloadingProgress"] = "正在下载... {0:F0}%"
     };
 
     private static readonly Dictionary<string, string> En = new(StringComparer.Ordinal)
@@ -465,14 +468,17 @@ public static class L
         ["Update.NewVersionHeading"] = "New Version Available: v{0}",
         ["Update.VersionCompare"] = "Current: v{0}  →  Latest: v{1}",
         ["Update.PackageLabel"] = "Package:",
-        ["Update.NoReleaseNotes"] = "Open the GitHub Release page for full release notes, or download the latest package directly.",
+        ["Update.InstallNow"] = "Update & Restart",
+        ["Update.InstallNowTip"] = "Download and verify the new version, replace this program in place, then restart (settings and history are kept)",
+        ["Update.SaveOnly"] = "Save Only",
+        ["Update.SaveOnlyTip"] = "Save the package to Downloads without changing the running program",
+        ["Update.Restarting"] = "Update complete, restarting to the new version...",
+        ["Update.Failed"] = "Update failed. The current program was not changed.",
+        ["Update.NoReleaseNotes"] = "Open the GitHub Release page for full release notes, or update directly.",
         ["Update.OpenReleasePage"] = "Open Release Page ↗",
         ["Update.Close"] = "Close",
-        ["Update.Download"] = "Download to Downloads",
         ["Update.CancelDownload"] = "Cancel Download",
-        ["Update.OpenFolder"] = "Show in Folder",
         ["Update.Downloading"] = "Downloading package...",
-        ["Update.DownloadingProgress"] = "Downloading... {0:F0}%",
-        ["Update.ReplaceHint"] = "Tip: Exit Avaya Translator from the system tray, then replace the old EXE with the downloaded file."
+        ["Update.DownloadingProgress"] = "Downloading... {0:F0}%"
     };
 }

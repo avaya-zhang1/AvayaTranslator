@@ -72,10 +72,15 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <Button x:Name="OpenReleasePageButton" Grid.Column="0"
-                    Style="{StaticResource GhostButtonStyle}"
-                    HorizontalAlignment="Left"
-                    Click="OpenReleasePageButton_Click" />
+            <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left">
+                <Button x:Name="OpenReleasePageButton"
+                        Style="{StaticResource GhostButtonStyle}"
+                        Click="OpenReleasePageButton_Click" />
+                <Button x:Name="SaveOnlyButton"
+                        Style="{StaticResource GhostButtonStyle}"
+                        Margin="4,0,0,0"
+                        Click="SaveOnlyButton_Click" />
+            </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <Button x:Name="CloseButton"

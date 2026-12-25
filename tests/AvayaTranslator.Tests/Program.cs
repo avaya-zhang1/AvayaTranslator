@@ -1,5 +1,7 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -1360,6 +1362,344 @@ internal static class Program
                 await srvTask;
             }
         });
+
+        // 15. In-place self-update: ZIP extraction safety, write-probe, arg parsing, full swap & rollback
+        //     (process launch is stubbed so tests never start or kill the real running application)
+        await RunTest("In-Place Self-Update Stage, Apply, Rollback & Arg Parsing", async () =>
+        {
+            // Arg parsing: only --wait-pid <pid> is accepted; NO directory is taken from the command line
+            AssertTrue(InPlaceUpdateService.TryParseWaitPidArg(["--wait-pid", "4242"], out var pid),
+                "wait-pid args must parse");
+            AssertEqual(4242, pid);
+            AssertTrue(InPlaceUpdateService.TryParseWaitPidArg(["--wait-pid", "4242", @"C:\anything"], out _),
+                "Extra args after pid must be tolerated (and ignored)");
+            AssertTrue(!InPlaceUpdateService.TryParseWaitPidArg(["--minimized"], out _), "Unrelated args must not match");
+            AssertTrue(!InPlaceUpdateService.TryParseWaitPidArg(["--wait-pid", "abc"], out _), "Non-numeric pid must not parse");
+            AssertTrue(!InPlaceUpdateService.TryParseWaitPidArg(["--wait-pid", "0"], out _), "pid 0 must not parse");
+            AssertTrue(!InPlaceUpdateService.TryParseWaitPidArg(["--wait-pid"], out _), "Missing pid value must not parse");
+            AssertTrue(!InPlaceUpdateService.TryParseWaitPidArg(null, out _), "Null args must not parse");
+
+            var dir = Path.Combine(Path.GetTempPath(), "AvayaInPlaceUpdate_" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(dir);
+            try
+            {
+                // Staging dir is derived from the EXE location (same volume => atomic rename), never from args
+                var appDirProbe = Path.Combine(dir, "appA");
+                Directory.CreateDirectory(appDirProbe);
+                AssertEqual(
+                    Path.Combine(appDirProbe, InPlaceUpdateService.StagingDirectoryName),
+                    InPlaceUpdateService.GetStagingDirectory(Path.Combine(appDirProbe, "AvayaTranslator.exe")));
+                AssertTrue(InPlaceUpdateService.GetStagingDirectory(Path.Combine(appDirProbe, "AvayaTranslator.exe"))
+                    .StartsWith(appDirProbe, StringComparison.OrdinalIgnoreCase),
+                    "Staging dir must live next to the EXE (same volume)");
+
+                // Security: CleanupStagingDirectory must ONLY delete the agreed staging folder name.
+                // A directory with any other name must be left untouched, even when passed in explicitly.
+                var victim = Path.Combine(dir, "Documents");
+                Directory.CreateDirectory(victim);
+                File.WriteAllText(Path.Combine(victim, "important.txt"), "keep me");
+                InPlaceUpdateService.CleanupStagingDirectory(victim);
+                InPlaceUpdateService.CleanupStagingDirectory(dir);
+                InPlaceUpdateService.CleanupStagingDirectory(appDirProbe);
+                AssertTrue(File.Exists(Path.Combine(victim, "important.txt")), "Non-staging directories must never be deleted");
+                AssertTrue(Directory.Exists(dir) && Directory.Exists(appDirProbe), "Parent/app directories must survive cleanup");
+
+                // A real staging dir IS cleaned up
+                var realStaging = InPlaceUpdateService.GetStagingDirectory(Path.Combine(appDirProbe, "AvayaTranslator.exe"));
+                Directory.CreateDirectory(Path.Combine(realStaging, "nested"));
+                File.WriteAllText(Path.Combine(realStaging, "nested", "junk.bin"), "x");
+                InPlaceUpdateService.CleanupStagingDirectory(realStaging);
+                AssertTrue(!Directory.Exists(realStaging), "The agreed staging directory must be removed");
+                // Write probe
+                AssertTrue(InPlaceUpdateService.IsDirectoryWritable(dir), "Temp dir must be writable");
+                AssertTrue(!InPlaceUpdateService.IsDirectoryWritable(Path.Combine(dir, "missing")), "Missing dir must not be writable");
+                AssertEqual(0, Directory.GetFiles(dir, ".avaya-write-probe-*").Length, "Write probe must leave no file behind");
+
+                // ZIP extraction: only root AvayaTranslator.exe is accepted
+                var newExe = new byte[70 * 1024];
+                newExe[0] = 0x4D; newExe[1] = 0x5A;
+                var zipPath = Path.Combine(dir, "pkg.zip");
+                using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+                {
+                    var entry = zip.CreateEntry("AvayaTranslator.exe");
+                    using (var es = entry.Open()) { es.Write(newExe); }
+                    var nested = zip.CreateEntry("sub/AvayaTranslator.exe");
+                    using (var ns = nested.Open()) { ns.Write([1, 2, 3]); }
+                }
+
+                var extracted = Path.Combine(dir, "staged.exe");
+                AssertTrue(InPlaceUpdateService.TryExtractMainExe(zipPath, extracted, true, out var extractErr),
+                    "Root AvayaTranslator.exe must be extracted: " + extractErr);
+                AssertEqual(newExe.Length, new FileInfo(extracted).Length, "Root entry must win over nested entries");
+
+                var noMainZip = Path.Combine(dir, "nomain.zip");
+                using (var zip = ZipFile.Open(noMainZip, ZipArchiveMode.Create))
+                {
+                    zip.CreateEntry("readme.txt");
+                }
+                AssertTrue(!InPlaceUpdateService.TryExtractMainExe(noMainZip, Path.Combine(dir, "x.exe"), true, out _),
+                    "ZIP without root AvayaTranslator.exe must be rejected");
+
+                AssertTrue(InPlaceUpdateService.LooksLikeExecutable(extracted), "MZ header must be recognized");
+                var textFile = Path.Combine(dir, "text.exe");
+                File.WriteAllText(textFile, "hello");
+                AssertTrue(!InPlaceUpdateService.LooksLikeExecutable(textFile), "Non-MZ / too-small file must be rejected");
+
+                // Full swap with stubbed launcher: current -> .old, staged -> current, launcher receives --wait-pid
+                var appDir = Path.Combine(dir, "app");
+                Directory.CreateDirectory(appDir);
+                var currentPath = Path.Combine(appDir, "AvayaTranslator.exe");
+                var oldBytes = new byte[70 * 1024];
+                oldBytes[0] = 0x4D; oldBytes[1] = 0x5A; oldBytes[2] = 0x11;
+                File.WriteAllBytes(currentPath, oldBytes);
+
+                var staged = Path.Combine(dir, "new.exe");
+                File.Copy(extracted, staged);
+
+                string? launchedArgs = null;
+                var plan = new InPlaceUpdatePlan(true, null, currentPath, staged, dir, false);
+                var (ok, msg) = InPlaceUpdateService.ApplyUpdate(plan, 4242, true, args => { launchedArgs = args; return true; });
+                AssertTrue(ok, "ApplyUpdate must succeed: " + msg);
+                AssertTrue(File.Exists(currentPath + InPlaceUpdateService.OldExeExtension), "Old EXE must be kept as .old backup");
+                AssertTrue(!File.Exists(staged), "Staged file must be moved into place");
+                AssertEqual(0x00, File.ReadAllBytes(currentPath)[2], "Current path must now hold the NEW binary");
+                AssertEqual(0x11, File.ReadAllBytes(currentPath + InPlaceUpdateService.OldExeExtension)[2], "Backup must hold the OLD binary");
+                AssertEqual("--wait-pid 4242", launchedArgs, "Launcher must receive exactly '--wait-pid <pid>' and no directory");
+
+                // CleanupBackup removes the .old backup
+                InPlaceUpdateService.CleanupBackup(currentPath);
+                AssertTrue(!File.Exists(currentPath + InPlaceUpdateService.OldExeExtension), "CleanupBackup must delete .old");
+
+                // Rollback: launcher fails -> previous version restored, no .old left behind.
+                // Reset the "app" to a known OLD binary first, since the successful swap above already replaced it.
+                File.Copy(extracted, staged, overwrite: true);
+                File.WriteAllBytes(currentPath, oldBytes);
+                var (ok2, msg2) = InPlaceUpdateService.ApplyUpdate(plan, 4242, true, _ => false);
+                AssertTrue(!ok2, "ApplyUpdate must report failure when the new version cannot start: " + msg2);
+                AssertEqual(0x11, File.ReadAllBytes(currentPath)[2], "Failed launch must restore the OLD binary");
+                AssertTrue(!File.Exists(currentPath + InPlaceUpdateService.OldExeExtension), "Failed launch must leave no .old backup");
+                AssertTrue(msg2!.Contains("restored", StringComparison.Ordinal), "Failure message must state the previous version was restored");
+
+                // Rollback when the launcher THROWS: the underlying reason must surface in the message (not be swallowed)
+                File.Copy(extracted, staged, overwrite: true);
+                File.WriteAllBytes(currentPath, oldBytes);
+                var (okThrow, msgThrow) = InPlaceUpdateService.ApplyUpdate(plan, 4242, true, _ => throw new InvalidOperationException("blocked by EDR"));
+                AssertTrue(!okThrow, "Throwing launcher must be reported as failure");
+                AssertTrue(msgThrow!.Contains("blocked by EDR", StringComparison.Ordinal), "Launch exception text must be surfaced, got: " + msgThrow);
+                AssertEqual(0x11, File.ReadAllBytes(currentPath)[2], "Throwing launcher must still restore the OLD binary");
+                AssertTrue(!File.Exists(currentPath + InPlaceUpdateService.OldExeExtension), "Throwing launcher must leave no .old backup");
+
+                // Missing staged file -> fails without touching current program
+                var badPlan = new InPlaceUpdatePlan(true, null, currentPath, Path.Combine(dir, "missing.exe"), dir, false);
+                var (ok3, _) = InPlaceUpdateService.ApplyUpdate(badPlan, 4242, true, _ => true);
+                AssertTrue(!ok3, "Missing staged file must fail");
+                AssertEqual(0x11, File.ReadAllBytes(currentPath)[2], "Current program must be untouched on failure");
+                AssertTrue(!File.Exists(currentPath + InPlaceUpdateService.OldExeExtension), "Missing staged file must not create a backup");
+
+                // End-to-end StageAsync against mock server: download + SHA256 verify + ZIP extract
+                var port = GetFreePort();
+                using var server = new HttpListener();
+                server.Prefixes.Add($"http://127.0.0.1:{port}/");
+                server.Start();
+                var zipBytes = File.ReadAllBytes(zipPath);
+                var sums = Convert.ToHexString(SHA256.HashData(zipBytes)) + "  pkg.zip";
+                using var cts = new CancellationTokenSource();
+                var srvTask = Task.Run(async () =>
+                {
+                    while (!cts.IsCancellationRequested)
+                    {
+                        HttpListenerContext ctx;
+                        try { ctx = await server.GetContextAsync(); }
+                        catch { break; }
+                        byte[] b = ctx.Request.Url!.AbsolutePath.EndsWith("SHA256SUMS.txt", StringComparison.Ordinal)
+                            ? Encoding.UTF8.GetBytes(sums)
+                            : zipBytes;
+                        ctx.Response.ContentLength64 = b.Length;
+                        await ctx.Response.OutputStream.WriteAsync(b);
+                        ctx.Response.Close();
+                    }
+                });
+
+                try
+                {
+                    var settings = new AppSettings { ProxyMode = ProxyMode.Direct, UiLanguage = "en-US" };
+                    var asset = new UpdateReleaseAsset("pkg.zip", $"http://127.0.0.1:{port}/files/pkg.zip", zipBytes.Length);
+                    var release = new UpdateCheckResult(true, true, "1.0.6", "1.0.7", "", "",
+                        [asset, new UpdateReleaseAsset("SHA256SUMS.txt", $"http://127.0.0.1:{port}/files/SHA256SUMS.txt", 0)],
+                        "update available");
+                    var staging = Path.Combine(dir, "staging");
+                    var stageResult = await InPlaceUpdateService.StageAsync(settings, new UpdateService(), release, asset,
+                        currentPath, staging, null, CancellationToken.None);
+                    AssertTrue(stageResult.Success && stageResult.StagedExePath is not null,
+                        "StageAsync must download, verify and extract: " + stageResult.Message);
+                    AssertTrue(stageResult.IsStandaloneZip, "ZIP asset must be flagged as standalone");
+                    AssertTrue(InPlaceUpdateService.LooksLikeExecutable(stageResult.StagedExePath!), "Staged EXE must be valid");
+                    AssertEqual(0x11, File.ReadAllBytes(currentPath)[2], "StageAsync must never modify the running program");
+
+                    // Tampered checksum must abort staging
+                    var tampered = release with
+                    {
+                        Assets = [asset, new UpdateReleaseAsset("SHA256SUMS.txt", $"http://127.0.0.1:{port}/files/wrong.txt", 0)]
+                    };
+                    var badStage = await InPlaceUpdateService.StageAsync(settings, new UpdateService(), tampered, asset,
+                        currentPath, staging, null, CancellationToken.None);
+                    AssertTrue(!badStage.Success, "Checksum mismatch must abort staging");
+                }
+                finally
+                {
+                    cts.Cancel();
+                    server.Stop();
+                    await srvTask.WaitAsync(TimeSpan.FromSeconds(3));
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            }
+        });
+
+        // 16. UpdateWindow state machine: every non-restart exit path (cancel, failure, save-only success)
+        //     must restore the controls. Runs on its own STA thread WITHOUT touching Application.Current,
+        //     because the Application from test 11 belongs to a thread whose dispatcher is already gone.
+        await RunTest("UpdateWindow State Reset After Cancel, Failure & Save-Only", () => RunOnStaThread(() =>
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "AvayaTranslatorUpdateUi_" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(tempDir);
+
+            var payload = Encoding.UTF8.GetBytes("AvayaTranslator-fake-package-payload-v1.0.7");
+            var sums = Convert.ToHexString(SHA256.HashData(payload)) + "  lite.exe";
+            var delayMs = 0;
+            var checksumOk = true;
+            var port = GetFreePort();
+            using var server = new HttpListener();
+            server.Prefixes.Add($"http://127.0.0.1:{port}/");
+            server.Start();
+            using var cts = new CancellationTokenSource();
+            var srvTask = Task.Run(async () =>
+            {
+                while (!cts.IsCancellationRequested)
+                {
+                    HttpListenerContext ctx;
+                    try { ctx = await server.GetContextAsync(); }
+                    catch { break; }
+                    if (delayMs > 0)
+                    {
+                        try { await Task.Delay(delayMs, cts.Token); } catch { }
+                    }
+                    var isSum = ctx.Request.Url!.AbsolutePath.EndsWith("SHA256SUMS.txt", StringComparison.Ordinal);
+                    var b = isSum ? Encoding.UTF8.GetBytes(checksumOk ? sums : new string('0', 64) + "  lite.exe") : payload;
+                    ctx.Response.ContentLength64 = b.Length;
+                    try
+                    {
+                        await ctx.Response.OutputStream.WriteAsync(b);
+                        ctx.Response.Close();
+                    }
+                    catch { }
+                }
+            });
+
+            try
+            {
+                L.SetLanguage("en-US");
+                var settings = new AppSettings { ProxyMode = ProxyMode.Direct, UiLanguage = "en-US" };
+                var asset = new UpdateReleaseAsset("lite.exe", $"http://127.0.0.1:{port}/files/lite.exe", payload.Length);
+                var release = new UpdateCheckResult(true, true, "1.0.6", "1.0.7", "", "",
+                    [asset, new UpdateReleaseAsset("SHA256SUMS.txt", $"http://127.0.0.1:{port}/files/SHA256SUMS.txt", 0)],
+                    "update available");
+
+                UpdateWindow Open()
+                {
+                    var w = new UpdateWindow(settings, new UpdateService(), release) { SaveOnlyDirectoryOverride = tempDir };
+                    // Load styles onto the window itself; never mutate the dead Application from test 11
+                    w.Resources.MergedDictionaries.Add(new ResourceDictionary
+                    {
+                        Source = new Uri("/AvayaTranslator;component/Themes/AppStyles.xaml", UriKind.Relative)
+                    });
+                    var root = (FrameworkElement)w.Content;
+                    root.Measure(new Size(560, 470));
+                    root.Arrange(new Rect(0, 0, 560, 470));
+                    root.UpdateLayout();
+                    return w;
+                }
+
+                var installLabel = L.Get("Update.InstallNow");
+                var cancelLabel = L.Get("Update.CancelDownload");
+
+                void AssertIdle(UpdateWindow w, string because)
+                {
+                    var btn = (Button)w.FindName("DownloadButton");
+                    var combo = (ComboBox)w.FindName("AssetComboBox");
+                    var save = (Button)w.FindName("SaveOnlyButton");
+                    var bar = (ProgressBar)w.FindName("DownloadProgressBar");
+                    AssertEqual(installLabel, btn.Content.ToString(), $"{because}: main button label must be restored");
+                    AssertTrue(btn.IsEnabled, $"{because}: main button must be enabled");
+                    AssertTrue(combo.IsEnabled, $"{because}: package combo must be re-enabled");
+                    AssertTrue(save.IsEnabled, $"{because}: save-only button must be re-enabled");
+                    AssertEqual(Visibility.Collapsed, bar.Visibility, $"{because}: progress bar must be hidden again");
+                }
+
+                // Drive the dispatcher until the condition holds (never block the STA thread synchronously).
+                bool SpinUntil(Func<bool> cond)
+                {
+                    var sw = Stopwatch.StartNew();
+                    while (!cond())
+                    {
+                        if (sw.Elapsed > TimeSpan.FromSeconds(10)) return false;
+                        PumpDispatcher();
+                        Thread.Sleep(5);
+                    }
+                    return true;
+                }
+
+                // --- A. Cancel mid-download: controls must reset to idle ---
+                delayMs = 4000;
+                checksumOk = true;
+                var wCancel = Open();
+                var cancelBtn = (Button)wCancel.FindName("DownloadButton");
+                cancelBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                AssertEqual(cancelLabel, cancelBtn.Content.ToString(), "Downloading: button becomes Cancel");
+                AssertTrue(!((ComboBox)wCancel.FindName("AssetComboBox")).IsEnabled, "Downloading: combo disabled");
+                AssertTrue(!((Button)wCancel.FindName("SaveOnlyButton")).IsEnabled, "Downloading: save-only disabled");
+                PumpDispatcher();
+                cancelBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); // cancel
+                AssertTrue(SpinUntil(() => cancelBtn.Content.ToString() == installLabel), "Cancel did not reset the window (button stuck as Cancel)");
+                AssertIdle(wCancel, "After cancel");
+                wCancel.Close();
+
+                // --- B. Checksum failure: must show the error AND restore controls ---
+                delayMs = 0;
+                checksumOk = false;
+                var wFail = Open();
+                var failBtn = (Button)wFail.FindName("DownloadButton");
+                failBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                AssertTrue(SpinUntil(() => failBtn.Content.ToString() == installLabel), "Failed download did not reset the window");
+                AssertIdle(wFail, "After checksum failure");
+                var failStatus = ((TextBlock)wFail.FindName("StatusText")).Text;
+                AssertTrue(failStatus.Contains("SHA256", StringComparison.OrdinalIgnoreCase),
+                    "Checksum failure must be surfaced to the user, got: " + failStatus);
+                wFail.Close();
+
+                // --- C. Save-only success: status shown, and the main button is NOT left as "Cancel" ---
+                checksumOk = true;
+                var wSave = Open();
+                ((Button)wSave.FindName("SaveOnlyButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                AssertTrue(SpinUntil(() => ((Button)wSave.FindName("DownloadButton")).Content.ToString() == installLabel),
+                    "Save-only did not reset the window (button stuck as Cancel)");
+                AssertIdle(wSave, "After save-only");
+                var saveStatus = ((TextBlock)wSave.FindName("StatusText")).Text;
+                AssertTrue(saveStatus.Contains("SHA256 verified", StringComparison.OrdinalIgnoreCase),
+                    "Save-only success message must remain visible, got: " + saveStatus);
+                AssertEqual(1, Directory.GetFiles(tempDir).Length, "Save-only must write exactly one package to the override dir");
+                wSave.Close();
+            }
+            finally
+            {
+                cts.Cancel();
+                server.Stop();
+                try { srvTask.Wait(TimeSpan.FromSeconds(3)); } catch { }
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }));
 
         Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
         return failed == 0 ? 0 : 1;
