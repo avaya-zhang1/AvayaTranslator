@@ -1,27 +1,74 @@
 # Avaya Translator
 
-轻量级 Windows 原生文本处理工具（WPF + .NET 10，不使用 WebView2 / Electron，无第三方 NuGet 依赖）。
+English | [简体中文](README.zh-CN.md)
 
-## 主要特性
+**Avaya Translator** is a lightweight, native Windows desktop application built with **WPF + .NET 10** for fast **English polishing, Chinese translation, summarization, and custom AI text actions**.
 
-- **极简低资源**：纯原生 Windows WPF 界面（无 WebView2/Chromium 子进程），隐藏到系统托盘后自动压缩托管堆并裁剪工作集，后台常驻 Working Set 可降至 **~7 MB**。
-- **开箱即用 + 自定义文本操作**：内置「英文润色」「翻译成中文」「内容总结」，可在设置中自由修改提示词、排序、启停或新增自定义操作（支持 `{{text}}` 占位符）。
-- **默认 Avaya WebAI + 第三方 OpenAI Compatible**：默认指向 `https://gateway.webai.avaya.com/v1`，首次未配置时自动弹出引导窗口并提供 `https://webai.avaya.com/settings/developer` 快捷链接；同时支持一键切换任意第三方 OpenAI 兼容服务（OpenAI / DeepSeek / Ollama / 企业网关）。
-- **中 / 英双语界面**：主窗口右上角与设置页均可实时切换 **简体中文 / English**，无需重启。
-- **独立代理配置**：支持直连、跟随系统代理或自定义独立代理（`HTTP` / `HTTPS` / `SOCKS5` + 可选认证），**仅对本应用生效，不修改 Windows 系统代理**。
-- **常驻与快捷操作**：支持最小化/关闭驻留系统托盘或常驻任务栏、全局呼出热键（默认 `Ctrl+Alt+T`）、热键呼出自动读取剪贴板、窗口置顶、开机自启（当前用户，无需管理员权限）。
-- **隐私与安全**：API Key 与代理密码使用 Windows DPAPI（CurrentUser）加密保存在 `%LOCALAPPDATA%\AvayaTranslator\settings.json`，自定义操作保存在 `actions.json`，**对话与翻译内容不落盘**。
+Unlike Electron or WebView2-based tools, Avaya Translator runs as a single native Windows process with **zero browser/WebView2 child processes**, minimal idle CPU usage (0%), and automatic memory compaction when minimized to the system tray (~7 MB working set while parked in the tray).
 
-## 构建与运行
+---
+
+## Features
+
+- **Focused Text Processing**: Built-in one-click actions for **English Polishing**, **Translate to Chinese**, and **Summarize**, with real-time streaming output, cancellation, and one-click copy or "Use as Input" chaining.
+- **Customizable Actions & Prompts**: Add, edit, reorder, enable/disable, or reset text actions in Settings. Prompts default to System Prompt mode and also support an optional `{{text}}` placeholder for custom templates.
+- **Ultra-Low Resource Footprint**: Pure native WPF (software-rendered to avoid loading heavy Direct3D GPU driver stacks) with zero third-party NuGet dependencies and zero WebView2 processes. Hiding to the system tray compacts the managed heap and trims the OS working set.
+- **Avaya WebAI & Any OpenAI-Compatible API**:
+  - Defaults to Avaya's internal gateway (`https://gateway.webai.avaya.com/v1`) with a guided first-run API Key setup linking directly to `https://webai.avaya.com/settings/developer`.
+  - Easily switch to any third-party OpenAI-compatible provider (OpenAI, DeepSeek, Ollama, LM Studio, or corporate gateways), with automatic `/models` discovery and reasoning-model support (`reasoning_content` / `<think>` blocks stay collapsed and are excluded when copying).
+- **Independent App-Scoped Proxy**: Supports **Direct** (ignores Windows system proxy), **System Proxy**, or **Custom Proxy** (`HTTP`, `HTTPS`, `SOCKS5` with optional authentication and local address bypass). Never modifies Windows system proxy settings.
+- **System Tray / Taskbar Residency & Global Hotkey**:
+  - Hide to system tray or stay on taskbar (configurable).
+  - Global hotkey activation (`Ctrl+Alt+T` by default, customizable via key recorder) with optional auto-fill from clipboard.
+  - Always-on-top pin toggle, single-instance guard, and optional per-user Windows auto-start (no admin rights required).
+- **Bilingual UI**: Switch between **English** and **简体中文** live from the top bar or Settings without restarting.
+- **Local-First Privacy**: API keys and proxy passwords are encrypted locally using Windows DPAPI (`CurrentUser`) in `%LOCALAPPDATA%\AvayaTranslator\settings.json`. Source text and AI responses are kept strictly in memory and never written to disk.
+
+---
+
+## Download & Quick Start
+
+Download the latest release from [GitHub Releases](https://github.com/avaya-zhang1/AvayaTranslator/releases):
+
+| Package | Size | Who Should Use It |
+|---|---:|---|
+| `AvayaTranslator-v*-win-x64-lite.exe` | ~360 KB | Recommended if [.NET 10 Windows Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) is already installed |
+| `AvayaTranslator-v*-win-x64-standalone.zip` | ~68 MB | Standalone package — extract and run on any Windows 10/11 x64 PC without installing .NET |
+
+### First-Time Setup
+
+1. Launch `AvayaTranslator.exe`.
+2. In the setup dialog:
+   - **Avaya WebAI (Default)**: Click the developer settings link (`https://webai.avaya.com/settings/developer`), copy your API Key, paste it into the dialog, and click **Test & Fetch Models**.
+   - **Third-Party Provider**: Select **Third-Party OpenAI-Compatible Provider**, enter your Base URL (e.g. `https://api.openai.com/v1` or `http://127.0.0.1:11434/v1`), API Key (optional for local models), and model name.
+3. Click **Save & Start**. Press `Ctrl+Enter` to run the default action or `Ctrl+Alt+T` anytime to summon the window from the tray.
+
+---
+
+## Build & Test from Source
+
+Requirements: Windows 10/11 x64 and [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
 
 ```powershell
-$dotnet = "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe"
-& $dotnet build AvayaTranslator.sln -c Release
-& $dotnet run --project tests\AvayaTranslator.Tests -c Release
+# Build all projects
+dotnet build AvayaTranslator.sln -c Release
+
+# Run automated unit & integration tests
+dotnet run --project tests/AvayaTranslator.Tests/AvayaTranslator.Tests.csproj -c Release --no-build
 ```
 
-发布轻量绿色版（复用本机已安装的 .NET 10 Windows Desktop Runtime，体积仅约 1–2 MB）：
+Publish binaries locally:
 
 ```powershell
-& $dotnet publish src\AvayaTranslator\AvayaTranslator.csproj -c Release -r win-x64 --no-self-contained -p:PublishSingleFile=true -o publish\win-x64
+# Lite single-file EXE (requires .NET 10 Desktop Runtime)
+dotnet publish src/AvayaTranslator/AvayaTranslator.csproj -c Release -r win-x64 --no-self-contained -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o publish/win-x64
+
+# Standalone single-file EXE (self-contained, no runtime needed)
+dotnet publish src/AvayaTranslator/AvayaTranslator.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o publish/win-x64-standalone
 ```
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
