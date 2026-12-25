@@ -140,8 +140,14 @@ public partial class MainWindow : Window
 
     public async void CheckUpdatesFromTray()
     {
-        ShowAndActivate(readClipboard: false);
-        await RunManualUpdateCheckAsync();
+        try
+        {
+            ShowAndActivate(readClipboard: false);
+            await RunManualUpdateCheckAsync();
+        }
+        catch
+        {
+        }
     }
 
     public void ShowAndActivate(bool readClipboard)
@@ -209,22 +215,29 @@ public partial class MainWindow : Window
         _autoUpdateCheckScheduled = true;
         _updateCheckCts?.Cancel();
         _updateCheckCts?.Dispose();
-        _updateCheckCts = new CancellationTokenSource();
-        var token = _updateCheckCts.Token;
+        var cts = new CancellationTokenSource();
+        _updateCheckCts = cts;
+        var token = cts.Token;
+        var settingsSnapshot = _settings.Clone();
 
         _ = Task.Run(async () =>
         {
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(4), token);
-                var result = await _updateService.CheckForUpdatesAsync(_settings, GetCurrentAppVersion(), token);
-                if (!result.Success)
+                var result = await _updateService.CheckForUpdatesAsync(settingsSnapshot, GetCurrentAppVersion(), token);
+                if (!result.Success || token.IsCancellationRequested || _isExiting)
                 {
                     return;
                 }
 
                 await Dispatcher.InvokeAsync(() =>
                 {
+                    if (_isExiting || token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
                     _settings.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
                     try
                     {
@@ -256,9 +269,16 @@ public partial class MainWindow : Window
 
         _updateCheckCts?.Cancel();
         _updateCheckCts?.Dispose();
-        _updateCheckCts = new CancellationTokenSource();
+        var cts = new CancellationTokenSource();
+        _updateCheckCts = cts;
+        var settingsSnapshot = _settings.Clone();
 
-        var result = await _updateService.CheckForUpdatesAsync(_settings, GetCurrentAppVersion(), _updateCheckCts.Token);
+        var result = await _updateService.CheckForUpdatesAsync(settingsSnapshot, GetCurrentAppVersion(), cts.Token);
+        if (_isExiting || cts != _updateCheckCts || cts.IsCancellationRequested)
+        {
+            return;
+        }
+
         if (result.Success)
         {
             _settings.LastUpdateCheckUtc = DateTimeOffset.UtcNow;

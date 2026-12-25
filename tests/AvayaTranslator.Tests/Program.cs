@@ -483,13 +483,22 @@ internal static class Program
             AssertEqual("AVAYA-SECRET-KEY-DO-NOT-LEAK", ((PasswordBox)setup.FindName("ApiKeyPasswordBox")).Password);
         }));
 
-        // 12. UpdateService SemVer, Checksum Parsing, API/403 Redirect Fallback & Verified Download
-        await RunTest("UpdateService Check, 403 Fallback & SHA256 Verification", async () =>
+        // 12. UpdateService Security, Check, 403 Fallback (?query), Stalled Timeout & Strict SHA256
+        await RunTest("UpdateService Check, Security, 403 Fallback & Strict SHA256", async () =>
         {
             AssertTrue(UpdateService.IsNewerVersion("v1.0.3", "1.0.2"), "v1.0.3 > 1.0.2");
             AssertTrue(!UpdateService.IsNewerVersion("v1.0.2", "1.0.2"), "equal versions should not be newer");
             AssertTrue(!UpdateService.IsNewerVersion("v1.0.1", "1.0.2"), "older version should not be newer");
             AssertTrue(UpdateService.IsNewerVersion("v2.0.0", "1.9.9"), "v2.0.0 > 1.9.9");
+
+            // Security helpers
+            AssertTrue(UpdateService.IsSafeAssetFileName("AvayaTranslator-v1.0.3-win-x64-lite.exe"), "Normal filename valid");
+            AssertTrue(!UpdateService.IsSafeAssetFileName(@"..\..\evil.exe"), "Path traversal must be rejected");
+            AssertTrue(!UpdateService.IsSafeAssetFileName(@"C:\Windows\evil.exe"), "Rooted path must be rejected");
+            AssertTrue(!UpdateService.IsSafeAssetFileName("sub/file.exe"), "Slash in filename must be rejected");
+            AssertTrue(UpdateService.IsSafeWebUrl("https://github.com/avaya-zhang1/AvayaTranslator"), "HTTPS URL valid");
+            AssertTrue(!UpdateService.IsSafeWebUrl("file:///C:/Windows/System32/calc.exe"), "file:// URL must be rejected");
+            AssertTrue(!UpdateService.IsSafeWebUrl("ms-msdt:/id"), "Non-HTTP(S) URI must be rejected");
 
             var sampleBytes = Encoding.UTF8.GetBytes("AvayaTranslator-Fake-Binary-Payload-v1.1.0");
             var goodHash = Convert.ToHexString(SHA256.HashData(sampleBytes));
@@ -506,7 +515,7 @@ internal static class Program
 
             using var cts = new CancellationTokenSource();
             var returnRateLimit = false;
-            var corruptChecksum = false;
+            var checksumMode = "good"; // good | bad | error500
 
             var serverTask = Task.Run(async () =>
             {
@@ -545,7 +554,7 @@ internal static class Program
                     else if (path == "/releases/latest")
                     {
                         ctx.Response.StatusCode = 302;
-                        ctx.Response.RedirectLocation = $"http://127.0.0.1:{port}/releases/tag/v1.2.0";
+                        ctx.Response.RedirectLocation = $"http://127.0.0.1:{port}/releases/tag/v1.2.0?ref=corp_proxy";
                         ctx.Response.Close();
                     }
                     else if (path == "/releases/tag/v1.2.0")
@@ -555,7 +564,14 @@ internal static class Program
                     }
                     else if (path == "/files/SHA256SUMS.txt")
                     {
-                        var h = corruptChecksum ? badHash : goodHash;
+                        if (checksumMode == "error500")
+                        {
+                            ctx.Response.StatusCode = 500;
+                            ctx.Response.Close();
+                            continue;
+                        }
+
+                        var h = checksumMode == "bad" ? badHash : goodHash;
                         var b = Encoding.UTF8.GetBytes($"{h}  AvayaTranslator-v1.1.0-win-x64-lite.exe\n");
                         await ctx.Response.OutputStream.WriteAsync(b);
                         ctx.Response.Close();
@@ -591,12 +607,22 @@ internal static class Program
                 AssertTrue(File.Exists(dlOk.LocalFilePath!), "Downloaded file must exist");
 
                 // Case B: Tampered checksum must fail and leave no .downloading file behind
-                corruptChecksum = true;
+                checksumMode = "bad";
                 var dlBad = await svc.DownloadAndVerifyAsync(settings, check, asset!, downloadDir, null, CancellationToken.None);
                 AssertTrue(!dlBad.Success, "Tampered checksum download must fail");
                 AssertEqual(0, Directory.GetFiles(downloadDir, "*.downloading").Length, "Temp .downloading file must be cleaned up");
 
-                // Case C: API 403 rate limit falls back cleanly to releases/latest redirect
+                // Case C: SHA256SUMS.txt HTTP 500 must fail strictly (no silent downgrade)
+                checksumMode = "error500";
+                var dlNoSum = await svc.DownloadAndVerifyAsync(settings, check, asset!, downloadDir, null, CancellationToken.None);
+                AssertTrue(!dlNoSum.Success, "Failed SHA256SUMS.txt fetch must not silently succeed");
+
+                // Case D: Unsafe path traversal asset name must be rejected
+                var evilAsset = new UpdateReleaseAsset(@"..\..\evil.exe", $"http://127.0.0.1:{port}/files/lite.exe", 10);
+                var dlEvil = await svc.DownloadAndVerifyAsync(settings, check, evilAsset, downloadDir, null, CancellationToken.None);
+                AssertTrue(!dlEvil.Success, "Path traversal asset name must be rejected");
+
+                // Case E: API 403 rate limit falls back cleanly and strips ?ref=corp_proxy
                 returnRateLimit = true;
                 var checkFallback = await svc.CheckForUpdatesAsync(
                     settings, "1.0.2", CancellationToken.None,
@@ -604,6 +630,37 @@ internal static class Program
                     $"http://127.0.0.1:{port}/releases/latest");
                 AssertTrue(checkFallback.Success && checkFallback.HasUpdate, "403 redirect fallback should find v1.2.0");
                 AssertEqual("1.2.0", checkFallback.LatestVersion);
+                AssertTrue(!checkFallback.ReleaseUrl.Contains('?'), "Fallback release URL should not contain query params");
+
+                // Case F: Stalled download stream enforces idle timeout and cleans up temp file
+                var stallPort = GetFreePort();
+                using var stallListener = new TcpListener(IPAddress.Loopback, stallPort);
+                stallListener.Start();
+                var stallTask = Task.Run(async () =>
+                {
+                    using var tcp = await stallListener.AcceptTcpClientAsync();
+                    await using var s = tcp.GetStream();
+                    var buf = new byte[4096];
+                    _ = await s.ReadAsync(buf);
+                    await s.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\npartial"));
+                    await s.FlushAsync();
+                    await Task.Delay(900);
+                });
+                try
+                {
+                    var stallSvc = new UpdateService { DownloadIdleTimeoutOverride = TimeSpan.FromMilliseconds(200) };
+                    var stallRelease = new UpdateCheckResult(true, true, "1.0.2", "1.3.0", $"http://127.0.0.1:{stallPort}", "", [], "");
+                    var stallAsset = new UpdateReleaseAsset("AvayaTranslator-v1.3.0-win-x64-lite.exe", $"http://127.0.0.1:{stallPort}/bin.exe", 100000);
+                    var dlStall = await stallSvc.DownloadAndVerifyAsync(settings, stallRelease, stallAsset, downloadDir, null, CancellationToken.None);
+                    AssertTrue(!dlStall.Success && dlStall.Message.Contains("timed out", StringComparison.OrdinalIgnoreCase),
+                        "Stalled download should time out cleanly, got: " + dlStall.Message);
+                    AssertEqual(0, Directory.GetFiles(downloadDir, "*.downloading").Length, "Stalled download must clean up temp file");
+                }
+                finally
+                {
+                    stallListener.Stop();
+                    await stallTask;
+                }
             }
             finally
             {

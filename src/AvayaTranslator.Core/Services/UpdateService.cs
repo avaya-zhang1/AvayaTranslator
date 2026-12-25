@@ -16,7 +16,8 @@ public sealed record UpdateCheckResult(
     string ReleaseUrl,
     string ReleaseNotes,
     List<UpdateReleaseAsset> Assets,
-    string Message);
+    string Message,
+    bool IsFallbackSynthesized = false);
 
 public sealed record UpdateDownloadResult(
     bool Success,
@@ -30,6 +31,34 @@ public sealed class UpdateService
     public const string DefaultRepo = "AvayaTranslator";
     public const string DefaultApiLatestUrl = $"https://api.github.com/repos/{DefaultOwner}/{DefaultRepo}/releases/latest";
     public const string DefaultWebLatestUrl = $"https://github.com/{DefaultOwner}/{DefaultRepo}/releases/latest";
+
+    /// <summary>
+    /// 仅供自动化测试注入短空闲超时，正常运行时默认 45 秒。
+    /// </summary>
+    internal TimeSpan? DownloadIdleTimeoutOverride { get; set; }
+
+    public static bool IsSafeWebUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        return Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) &&
+               (uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static bool IsSafeAssetFileName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        var trimmed = name.Trim();
+        if (trimmed is "." or "..") return false;
+        if (trimmed.Contains('/') || trimmed.Contains('\\') || trimmed.Contains("..", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (Path.IsPathRooted(trimmed)) return false;
+        if (!string.Equals(Path.GetFileName(trimmed), trimmed, StringComparison.Ordinal)) return false;
+        return trimmed.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+    }
 
     public static bool IsNewerVersion(string? latestTag, string? currentVersion)
     {
@@ -240,11 +269,32 @@ public sealed class UpdateService
     {
         var en = settings.IsEnglishUi;
 
-        if (string.IsNullOrWhiteSpace(targetAsset.DownloadUrl))
+        if (!IsSafeAssetFileName(targetAsset.Name))
         {
             return new UpdateDownloadResult(false, null, false,
-                en ? "Download URL is empty." : "下载地址为空。");
+                en ? $"Unsafe asset filename rejected: {targetAsset.Name}" : $"检测到非法资源文件名，已拒绝下载：{targetAsset.Name}");
         }
+
+        if (!IsSafeWebUrl(targetAsset.DownloadUrl))
+        {
+            return new UpdateDownloadResult(false, null, false,
+                en ? "Invalid or unsupported download URL." : "下载地址无效或不受支持。");
+        }
+
+        var fullDestDir = Path.GetFullPath(destinationDirectory);
+        var destDirWithSep = fullDestDir.EndsWith(Path.DirectorySeparatorChar)
+            ? fullDestDir
+            : fullDestDir + Path.DirectorySeparatorChar;
+
+        var finalPath = Path.GetFullPath(Path.Combine(fullDestDir, targetAsset.Name));
+        if (!finalPath.StartsWith(destDirWithSep, StringComparison.OrdinalIgnoreCase))
+        {
+            return new UpdateDownloadResult(false, null, false,
+                en ? "Target path escapes the download directory." : "目标文件路径超出下载目录范围，已中止下载。");
+        }
+
+        var tempPath = Path.Combine(fullDestDir, $"{targetAsset.Name}.{Guid.NewGuid():N}.downloading");
+        var idleTimeout = DownloadIdleTimeoutOverride ?? TimeSpan.FromSeconds(45);
 
         HttpClient client;
         try
@@ -257,42 +307,78 @@ public sealed class UpdateService
             return new UpdateDownloadResult(false, null, false, ex.Message);
         }
 
-        Directory.CreateDirectory(destinationDirectory);
-        var finalPath = Path.Combine(destinationDirectory, targetAsset.Name);
-        var tempPath = Path.Combine(destinationDirectory, $"{targetAsset.Name}.{Guid.NewGuid():N}.downloading");
+        Directory.CreateDirectory(fullDestDir);
 
         using (client)
         {
             try
             {
-                // 1. 先下载校验文件 SHA256SUMS.txt（若存在）
+                // 1. 拉取 SHA256SUMS.txt（若 Release 提供了校验文件，则严格校验不静默降级）
                 string? expectedHash = null;
                 var checksumAsset = release.Assets.FirstOrDefault(a =>
                     a.Name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase));
 
                 if (checksumAsset is not null)
                 {
+                    if (!IsSafeWebUrl(checksumAsset.DownloadUrl))
+                    {
+                        return new UpdateDownloadResult(false, null, false,
+                            en ? "Invalid checksum file URL." : "校验文件地址无效。");
+                    }
+
+                    using var sumCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    sumCts.CancelAfter(idleTimeout);
+
+                    using var sumReq = new HttpRequestMessage(HttpMethod.Get, checksumAsset.DownloadUrl);
+                    sumReq.Headers.UserAgent.ParseAdd("AvayaTranslator/1.0");
+                    HttpResponseMessage sumResp;
                     try
                     {
-                        using var sumReq = new HttpRequestMessage(HttpMethod.Get, checksumAsset.DownloadUrl);
-                        sumReq.Headers.UserAgent.ParseAdd("AvayaTranslator/1.0");
-                        using var sumResp = await client.SendAsync(sumReq, cancellationToken);
+                        sumResp = await client.SendAsync(sumReq, sumCts.Token);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        return new UpdateDownloadResult(false, null, false,
+                            en
+                                ? $"Failed to download SHA256SUMS.txt for verification: {ex.Message}"
+                                : $"拉取校验文件 SHA256SUMS.txt 失败，已中止下载：{ex.Message}");
+                    }
+
+                    using (sumResp)
+                    {
                         if (sumResp.IsSuccessStatusCode)
                         {
-                            var sumText = await sumResp.Content.ReadAsStringAsync(cancellationToken);
+                            var sumText = await sumResp.Content.ReadAsStringAsync(sumCts.Token);
                             expectedHash = ParseExpectedSha256(sumText, targetAsset.Name);
+                            if (string.IsNullOrEmpty(expectedHash))
+                            {
+                                return new UpdateDownloadResult(false, null, false,
+                                    en
+                                        ? $"SHA256SUMS.txt does not contain an entry for {targetAsset.Name}. Download aborted for safety."
+                                        : $"SHA256SUMS.txt 中未找到 {targetAsset.Name} 的校验记录，为保证安全已中止下载。");
+                            }
                         }
-                    }
-                    catch
-                    {
-                        // 校验文件拉取失败不阻塞后续流程，但会在结果中明确标记 ChecksumVerified = false
+                        else if (!(release.IsFallbackSynthesized && sumResp.StatusCode == HttpStatusCode.NotFound))
+                        {
+                            return new UpdateDownloadResult(false, null, false,
+                                en
+                                    ? $"Unable to retrieve SHA256SUMS.txt (HTTP {(int)sumResp.StatusCode}). Download aborted for safety."
+                                    : $"无法获取校验文件 SHA256SUMS.txt（HTTP {(int)sumResp.StatusCode}），为保证安全已中止下载。");
+                        }
                     }
                 }
 
-                // 2. 流式下载安装包并边写边算 SHA256
+                // 2. 流式下载安装包并边写边算 SHA256（带逐块空闲超时）
+                using var headerCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                headerCts.CancelAfter(idleTimeout);
+
                 using var req = new HttpRequestMessage(HttpMethod.Get, targetAsset.DownloadUrl);
                 req.Headers.UserAgent.ParseAdd("AvayaTranslator/1.0");
-                using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, headerCts.Token);
                 if (!resp.IsSuccessStatusCode)
                 {
                     return new UpdateDownloadResult(false, null, false,
@@ -312,7 +398,7 @@ public sealed class UpdateService
 
                     while (true)
                     {
-                        var read = await netStream.ReadAsync(buffer, cancellationToken);
+                        var read = await ReadChunkWithIdleTimeoutAsync(netStream, buffer, idleTimeout, cancellationToken);
                         if (read == 0) break;
 
                         await fs.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
@@ -346,11 +432,10 @@ public sealed class UpdateService
                 // 若目标文件恰好同名占用，自动生成带序号文件名避免覆盖失败
                 finalPath = ResolveWritablePath(finalPath);
                 File.Move(tempPath, finalPath, overwrite: true);
-                progress?.Report(100);
 
                 var successMsg = verified
                     ? (en ? $"Downloaded and SHA256 verified: {Path.GetFileName(finalPath)}" : $"下载完成并通过 SHA256 校验：{Path.GetFileName(finalPath)}")
-                    : (en ? $"Downloaded (no checksum file available): {Path.GetFileName(finalPath)}" : $"下载完成（该版本未提供校验文件）：{Path.GetFileName(finalPath)}");
+                    : (en ? $"Downloaded (no checksum file published for this release): {Path.GetFileName(finalPath)}" : $"下载完成（该历史版本未提供校验文件）：{Path.GetFileName(finalPath)}");
 
                 return new UpdateDownloadResult(true, finalPath, verified, successMsg);
             }
@@ -360,6 +445,12 @@ public sealed class UpdateService
                 return new UpdateDownloadResult(false, null, false,
                     en ? "Download cancelled." : "下载已取消。");
             }
+            catch (OperationCanceledException)
+            {
+                TryDeleteFile(tempPath);
+                return new UpdateDownloadResult(false, null, false,
+                    en ? "Download timed out while waiting for data. Please check your network or proxy." : "下载过程中数据流超时中断，请检查网络或代理设置。");
+            }
             catch (Exception ex)
             {
                 TryDeleteFile(tempPath);
@@ -367,6 +458,17 @@ public sealed class UpdateService
                     en ? $"Download failed: {ex.Message}" : $"下载失败：{ex.Message}");
             }
         }
+    }
+
+    private static async Task<int> ReadChunkWithIdleTimeoutAsync(
+        Stream stream,
+        byte[] buffer,
+        TimeSpan idleTimeout,
+        CancellationToken cancellationToken)
+    {
+        using var chunkCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        chunkCts.CancelAfter(idleTimeout);
+        return await stream.ReadAsync(buffer, chunkCts.Token);
     }
 
     private static UpdateCheckResult ParseGitHubApiRelease(string json, string currentClean, string fallbackUrl, bool isEnglish)
@@ -389,7 +491,8 @@ public sealed class UpdateService
                 isEnglish ? "No published release found." : "暂未找到已发布版本。");
         }
 
-        var htmlUrl = root?["html_url"]?.GetValue<string>() ?? fallbackUrl;
+        var rawHtmlUrl = root?["html_url"]?.GetValue<string>();
+        var htmlUrl = IsSafeWebUrl(rawHtmlUrl) ? rawHtmlUrl!.Trim() : fallbackUrl;
         var notes = root?["body"]?.GetValue<string>() ?? string.Empty;
         var assets = new List<UpdateReleaseAsset>();
 
@@ -397,12 +500,12 @@ public sealed class UpdateService
         {
             foreach (var item in arr)
             {
-                var name = item?["name"]?.GetValue<string>();
-                var url = item?["browser_download_url"]?.GetValue<string>();
+                var name = item?["name"]?.GetValue<string>()?.Trim();
+                var url = item?["browser_download_url"]?.GetValue<string>()?.Trim();
                 var size = item?["size"]?.GetValue<long>() ?? 0;
-                if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(url))
+                if (IsSafeAssetFileName(name) && IsSafeWebUrl(url))
                 {
-                    assets.Add(new UpdateReleaseAsset(name, url, size));
+                    assets.Add(new UpdateReleaseAsset(name!, url!, size));
                 }
             }
         }
@@ -427,18 +530,38 @@ public sealed class UpdateService
         req.Headers.UserAgent.ParseAdd($"AvayaTranslator/{currentClean}");
 
         using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        var finalUri = resp.RequestMessage?.RequestUri?.AbsoluteUri ?? string.Empty;
+        var finalUri = resp.RequestMessage?.RequestUri;
+        if (finalUri is null || !IsSafeWebUrl(finalUri.AbsoluteUri))
+        {
+            return new UpdateCheckResult(false, false, currentClean, string.Empty, webLatestUrl, string.Empty, [],
+                isEnglish ? "Unable to resolve latest release tag." : "无法解析最新版本号。");
+        }
 
         const string marker = "/releases/tag/";
-        var idx = finalUri.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        var absPath = finalUri.AbsolutePath;
+        var idx = absPath.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
         if (idx < 0)
         {
             return new UpdateCheckResult(false, false, currentClean, string.Empty, webLatestUrl, string.Empty, [],
                 isEnglish ? "Unable to resolve latest release tag." : "无法解析最新版本号。");
         }
 
-        var tag = finalUri[(idx + marker.Length)..].Trim().TrimEnd('/');
-        var repoBase = finalUri[..idx];
+        var tagPart = absPath[(idx + marker.Length)..].Trim('/');
+        var slashIdx = tagPart.IndexOf('/');
+        if (slashIdx >= 0)
+        {
+            tagPart = tagPart[..slashIdx];
+        }
+
+        var tag = Uri.UnescapeDataString(tagPart).Trim();
+        if (!IsSafeAssetFileName(tag))
+        {
+            return new UpdateCheckResult(false, false, currentClean, string.Empty, webLatestUrl, string.Empty, [],
+                isEnglish ? "Resolved release tag format is invalid." : "解析到的版本标签格式无效。");
+        }
+
+        var repoBase = finalUri.GetLeftPart(UriPartial.Authority) + absPath[..idx];
+        var cleanReleaseUrl = $"{repoBase}/releases/tag/{Uri.EscapeDataString(tag)}";
         var latestClean = NormalizeVersionDisplay(tag);
         var hasUpdate = IsNewerVersion(tag, currentClean);
 
@@ -453,7 +576,7 @@ public sealed class UpdateService
             ? (isEnglish ? $"New version v{latestClean} is available (current: v{currentClean})." : $"发现新版本 v{latestClean}（当前版本 v{currentClean}）。")
             : (isEnglish ? $"You are up to date (v{currentClean})." : $"当前已是最新版本（v{currentClean}）。");
 
-        return new UpdateCheckResult(true, hasUpdate, currentClean, latestClean, finalUri, string.Empty, assets, msg);
+        return new UpdateCheckResult(true, hasUpdate, currentClean, latestClean, cleanReleaseUrl, string.Empty, assets, msg, IsFallbackSynthesized: true);
     }
 
     private static string ResolveWritablePath(string preferredPath)

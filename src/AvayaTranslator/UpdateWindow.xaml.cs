@@ -115,8 +115,14 @@ public partial class UpdateWindow : Window
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             "Downloads");
 
+        var currentCts = _downloadCts;
         var progress = new Progress<double>(pct =>
         {
+            if (!_isDownloading || currentCts.IsCancellationRequested)
+            {
+                return;
+            }
+
             DownloadProgressBar.IsIndeterminate = false;
             DownloadProgressBar.Value = pct;
             ShowStatus(L.Format("Update.DownloadingProgress", pct), isError: false, isSuccess: false);
@@ -130,7 +136,9 @@ public partial class UpdateWindow : Window
                 item.Asset,
                 downloadsDir,
                 progress,
-                _downloadCts.Token);
+                currentCts.Token);
+
+            _isDownloading = false;
 
             if (result.Success && !string.IsNullOrWhiteSpace(result.LocalFilePath))
             {
@@ -159,9 +167,9 @@ public partial class UpdateWindow : Window
     {
         try
         {
-            var url = string.IsNullOrWhiteSpace(_release.ReleaseUrl)
-                ? UpdateService.DefaultWebLatestUrl
-                : _release.ReleaseUrl;
+            var url = UpdateService.IsSafeWebUrl(_release.ReleaseUrl)
+                ? _release.ReleaseUrl
+                : UpdateService.DefaultWebLatestUrl;
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
         catch
